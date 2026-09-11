@@ -1,29 +1,36 @@
 # Mini Realistic Airways
 
-[中文](https://github.com/ericpzh/MiniRealisticAirways?tab=readme-ov-file#%E8%BF%B7%E4%BD%A0%E7%9C%9F%E5%AE%9E%E7%A9%BA%E7%AE%A1)
+[中文](https://github.com/liamkrabs/MiniRealisticAirways?tab=readme-ov-file#%E8%BF%B7%E4%BD%A0%E7%9C%9F%E5%AE%9E%E7%A9%BA%E7%AE%A1)
 
-A mini-realistic mod for Mini Airways.
+This is a mini yet realistic air traffic control mod for Mini Airways.
 
-# How to Install
+# v2.0 Code Changes (Compared with the Original Version)
 
-- Switch the game to `mod_feat` [branch](https://partner.steamgames.com/doc/store/application/branches?) on Steam.
-- Download and move [MiniRealisticAirways.dll](https://github.com/ericpzh/MiniRealisticAirways/releases/download/Public/MiniRealisticAirways.dll) into `<path_to_game>\Mini Airways\BepInEx\plugins`
+- **Multilingual support:** Adds built-in localization for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Arabic, Dutch, French, German, Polish, Portuguese, Russian, Spanish, Turkish, and Ukrainian. The tutorial, QRH, settings toggles, aircraft/waypoint HUD, wind-direction text, fuel/aircraft-type text, and engine failure dialogue follow the game language and can be switched without restarting.
+- **Altitude-layer display sorting:** Adds a visual sorting controller that determines aircraft occlusion based on altitude and render order, fixing cases where text was obscured by runways or mountains.
+- **Art replacements:** Replaces the wind indicator with a more attractive solid arrow; uses shared solid blocks for altitude/speed levels in the aircraft and waypoint HUD; and rearranges parts of the UI for a cleaner appearance.
+- **Other optimizations and refactoring:** Improves the code structure, rewrites and hardens parts of the functionality, splits large files into multiple state components and patches, improves TCAS decision-making, mitigates memory leaks, and more.
+
+# Installation
+
+- Right-click Mini Airways in your Steam library, open **Properties → Betas → `mod_feat`** ([branch documentation](https://partner.steamgames.com/doc/store/application/branches?l=schinese)), and update the game. The latest version of the mod is already included in this branch.
+- If you want to switch back to the older Realistic Airways mod, download [MiniRealisticAirways.dll](https://github.com/ericpzh/MiniRealisticAirways/releases/download/Public/MiniRealisticAirways.dll) and place it in `<path_to_game>\Mini Airways\BepInEx\plugins`.
 
 # Tips
 
 Use `Tab` to close text display on altitude, speed, type and fuel level below the aircraft.
 
-<img src="img/detail.png" width=12.75% height=12.75%> 
+<img src="img/detail.png" width=20% height=20%> 
 
 <img src="img/nodetail.png" width=20% height=20%>
 
-To disable wind, use `Enable Wind` toggle in `Options` menu or add `-disableWind` to launch options. To disable events, use `Enable Event` toggle in `Options` menu or add `-disableEvents` to launch options. To disable TCAS & GPWS, use `Enable TCAS` toggle in `Options` menu or add `-disableTCAS` to launch options.
+To disable wind, use `Enable Wind` toggle in `Options` menu or add `-disableWind` to launch options. To disable events, use `Enable Event` toggle in `Options` menu or add `-disableEvents` to launch options. To disable TCAS & GPWS, use `Enable TCAS&GPWS` toggle in `Options` menu or add `-disableTCAS` to launch options.
 
 <img src="img/settings.png" width=50% height=50%>
 
 # Altitude
 
-Aircraft may be in one of the three altitudes, low <img src="img/low.png" width=2% height=2%>, normal <img src="img/mid.png" width=2% height=2%>, and high <img src="img/high.png" width=2% height=2%>. The current altitude of an aircraft is displayed on the left of aircraft icon and is displayed below the aircraft as: `ALT: ^`.
+Aircraft may be in one of the three altitudes, low <img src="img/low.png" width=2% height=2%>, normal <img src="img/mid.png" width=2% height=2%>, and high <img src="img/high.png" width=2% height=2%>. The current altitude of an aircraft is displayed on the left of aircraft icon and is displayed below the aircraft as: `ALT: ■`.
 Aircraft and upgrades interact with altitude in the following ways:
 - Arrival aircraft arrives at high <img src="img/high.png" width=2% height=2%> altitude.
 - Arrival aircraft can only land at low <img src="img/low.png" width=2% height=2%> altitude.
@@ -52,7 +59,7 @@ Waypoint/take-off waypoint can command aircraft's altitude. You can control the 
 
 # Speed
 
-Aircraft may be in one of the three speeds, slow <img src="img/slow.png" width=2% height=2%>, normal <img src="img/norm.png" width=2% height=2%>, and fast <img src="img/fast.png" width=2% height=2%>. The current speed of an aircraft is displayed on the right of aircraft icon and is displayed below the aircraft as: `SPD: >`.
+Aircraft may be in one of the three speeds, slow <img src="img/slow.png" width=2% height=2%>, normal <img src="img/norm.png" width=2% height=2%>, and fast <img src="img/fast.png" width=2% height=2%>. The current speed of an aircraft is displayed on the right of aircraft icon and is displayed below the aircraft as: `SPD: ■`.
 Aircraft and upgrades interact with altitude in the following ways:
 - Arrival aircraft arrives at normal <img src="img/norm.png" width=2% height=2%> speed.
 - Arrival aircraft can land when it is in slow <img src="img/slow.png" width=2% height=2%> or normal <img src="img/norm.png" width=2% height=2%> speed.
@@ -147,26 +154,33 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 
 这是一个既迷你又真实的迷你空管Mod。
 
+# v2.0 代码变化（相对原仓库版本）
+
+- **多语言支持：** 新增内置本地化：英语、简体中文、繁体中文、日语、韩语、阿拉伯语、荷兰语、法语、德语、波兰语、葡萄牙语、俄语、西班牙语、土耳其语和乌克兰语。教程、QRH、设置开关、飞机/航点 HUD、风向文字、燃油/机型文字和引擎故障对白会跟随游戏语言，并支持不重启切换。
+- **高度层显示排序：** 新增了视觉排序控制器，按高度和刷新顺序来决定飞机的遮挡关系，修复了文字被跑道或山区遮挡的问题。
+- **美术替换：** 风向标改为更美观的实心箭头；飞机和航点 HUD 的高度/速度等级使用共用的实心方块表示；重新排布部分UI使之更美观。
+- **其他优化和重构：** 优化代码结构，对其中部分功能进行了重写和加固；将大文件拆分为多个状态组件和补丁；优化了TCAS的智能程度；缓解了内存泄漏的情况等。
+
 # 安装
 
-- 右键库中的Mini Airways，[属性 - 测试版 - mod_feat](https://partner.steamgames.com/doc/store/application/branches?l=schinese), 更新。
-- 下载 [MiniRealisticAirways.dll](https://github.com/ericpzh/MiniRealisticAirways/releases/download/Public/MiniRealisticAirways.dll) 到 `<path_to_game>\Mini Airways\BepInEx\plugins`。
+- 右键库中的Mini Airways，[属性 - 测试版 - mod_feat](https://partner.steamgames.com/doc/store/application/branches?l=schinese), 更新。最新版本的mod已经附带在该分支中。
+- 如果你想要替换回旧版的真实空管MOD，可以从这里下载 [MiniRealisticAirways.dll](https://github.com/ericpzh/MiniRealisticAirways/releases/download/Public/MiniRealisticAirways.dll) 到 `<path_to_game>\Mini Airways\BepInEx\plugins`。
 
 # 提示
 
 使用`Tab`可以关闭高度、速度、机型和燃料的具体数值。
 
-<img src="img/detail.png" width=12.75% height=12.75%> 
+<img src="img/detail_cn.png" width=20% height=20%> 
 
 <img src="img/nodetail.png" width=20% height=20%>
 
-可通过选项菜单里的`启用风向`或在游戏启动项内用 `-disableWind` 关闭风向系统，通过选项菜单里的`启用特情`或在游戏启动项内用 `-disableEvents` 关闭特情系统，通过选项菜单里的`启用TCAS`或在游戏启动项内用 `-disableTCAS` 关闭TCAS和GPWS。
+可通过选项菜单里的`启用风向`或在游戏启动项内用 `-disableWind` 关闭风向系统，通过选项菜单里的`启用特情`或在游戏启动项内用 `-disableEvents` 关闭特情系统，通过选项菜单里的`启用TCAS与GPWS`或在游戏启动项内用 `-disableTCAS` 关闭TCAS和GPWS。
 
 <img src="img/settings_cn.png" width=50% height=50%>
 
 # 高度系统
 
-飞机会处于以下三种高度：低<img src="img/low.png" width=2% height=2%>、中<img src="img/mid.png" width=2% height=2%>和高<img src="img/high.png" width=2% height=2%>。飞机的当前高度会在飞机图标的上下显示，并且在信息区显示为：`ALT: ^`。飞机有以下的高度特性：
+飞机会处于以下三种高度：低<img src="img/low.png" width=2% height=2%>、中<img src="img/mid.png" width=2% height=2%>和高<img src="img/high.png" width=2% height=2%>。飞机的当前高度会在飞机图标的上下显示，并且在信息区显示为：`ALT: ■`。飞机有以下的高度特性：
 - 屏幕外进场的飞机会以高<img src="img/high.png" width=2% height=2%>进场。
 - 进场的飞机只有在低<img src="img/low.png" width=2% height=2%>时才能降落。
 - 离场飞机将从低<img src="img/low.png" width=2% height=2%>起飞。
@@ -190,7 +204,7 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 
 # 速度系统
 
-飞机会处于以下三种速度：慢<img src="img/slow.png" width=2% height=2%>、中<img src="img/norm.png" width=2% height=2%>和快<img src="img/fast.png" width=2% height=2%>。飞机的当前速度会在飞机图标的左右显示，并且在信息区显示为：`SPD: >`。飞机有以下的速度特性：
+飞机会处于以下三种速度：慢<img src="img/slow.png" width=2% height=2%>、中<img src="img/norm.png" width=2% height=2%>和快<img src="img/fast.png" width=2% height=2%>。飞机的当前速度会在飞机图标的左右显示，并且在信息区显示为：`SPD: ■`。飞机有以下的速度特性：
 - 屏幕外进场的飞机会以中<img src="img/norm.png" width=2% height=2%>进场。
 - 进场的飞机只有在慢<img src="img/slow.png" width=2% height=2%>或中<img src="img/norm.png" width=2% height=2%>时才能降落。
 - 复飞的飞机会以中<img src="img/norm.png" width=2% height=2%>起飞。
@@ -215,7 +229,7 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 
 进场飞机会拥有燃油限制，如果燃油耗尽前飞机没有降落的话游戏就会结束。可以通过右上角的水滴图标判断剩余燃料，当剩余燃料不足30%时，此图标会闪烁。
 
-<img src="img/fuel.png" width=10% height=10%>
+<img src="img/fuel_cn.png" width=10% height=10%>
 
 轻型飞机拥有以下特性:
 - 最大速度为中<img src="img/norm.png" width=2% height=2%>。如果通过具有快<img src="img/fast.png" width=2% height=2%>的航点，速度也只会变为中<img src="img/norm.png" width=2% height=2%>。
@@ -235,7 +249,7 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 
 风向会影响飞机的起降性能。当飞机在顺风中降落时，复飞几率会提高。当飞机在顺风中起飞时，拒绝起飞几率也会提高。你可以在屏幕左上角查看当前风向。
 
-<img src="img/windsock.png" width=20% height=20%>
+<img src="img/windsock_cn.png" width=20% height=20%>
 
 起飞降落具有以下特性:
 - 当飞机在顺风中着陆时，复飞概率将变得非常高。
@@ -248,7 +262,7 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 以下特殊事件平均每6天发生一次：
 - 一架低油量飞机备降到本场，需要优先安排降落。
 
-<img src="img/fuel.png" width=20% height=20%>
+<img src="img/fuel_cn.png" width=20% height=20%>
 
 - 跑道因各种原因关闭，此时跑道将变成红色，所有即将降落的飞机都会自动复飞，而且飞机也无法从该跑道起飞。要注意的是停在跑道上的飞机如果部分阻塞了另一条跑道，飞机降落到该跑道也会有碰撞判定。
 
@@ -270,4 +284,4 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 - 飞出屏幕相当于飞入禁飞区。
 - 放置航点时先按 `Space` 就可以对航点命名。名字可以是5个字母+数字的任意组合。
 
-<img src="img/waypoint_name.png" width=100% height=100%>
+<img src="img/waypoint_name_cn.png" width=100% height=100%>
