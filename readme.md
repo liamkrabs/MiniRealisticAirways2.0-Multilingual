@@ -1,6 +1,6 @@
-# Mini Realistic Airways
+# MiniRealisticAirways 2.0 (Multilingual)
 
-[中文](https://github.com/liamkrabs/MiniRealisticAirways?tab=readme-ov-file#%E8%BF%B7%E4%BD%A0%E7%9C%9F%E5%AE%9E%E7%A9%BA%E7%AE%A1)
+[中文](#迷你真实空管)
 
 This is a mini yet realistic air traffic control mod for Mini Airways.
 
@@ -8,6 +8,7 @@ This is a mini yet realistic air traffic control mod for Mini Airways.
 
 - **Multilingual support:** Adds built-in localization for English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Arabic, Dutch, French, German, Polish, Portuguese, Russian, Spanish, Turkish, and Ukrainian. The tutorial, QRH, settings toggles, aircraft/waypoint HUD, wind-direction text, fuel/aircraft-type text, and engine failure dialogue follow the game language and can be switched without restarting.
 - **Altitude-layer display sorting:** Adds a visual sorting controller that determines aircraft occlusion based on altitude and render order, fixing cases where text was obscured by runways or mountains.
+- **Gameplay adjustment:** Waypoints can now be renamed during placement, while the game is running, and while paused.
 - **Art replacements:** Replaces the wind indicator with a more attractive solid arrow; uses shared solid blocks for altitude/speed levels in the aircraft and waypoint HUD; and rearranges parts of the UI for a cleaner appearance.
 - **Other optimizations and refactoring:** Improves the code structure, rewrites and hardens parts of the functionality, splits large files into multiple state components and patches, improves TCAS decision-making, mitigates memory leaks, and more.
 
@@ -144,7 +145,7 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 - You now starts with 3 waiting area upgrades.
 - You now get upgrades twice as fast.
 - Aircraft flying out-of-bound now count as restricted area violations instead of an instant game-over.
-- You can name your waypoints by first press `Space` when placing it and starting typing. Only letters and numbers are allowed with a maximum length of 5 characters.
+- Press `Space` while placing a waypoint or hovering over an existing waypoint to rename it.
 
 <img src="img/waypoint_name.png" width=100% height=100%>
 
@@ -158,6 +159,7 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 
 - **多语言支持：** 新增内置本地化：英语、简体中文、繁体中文、日语、韩语、阿拉伯语、荷兰语、法语、德语、波兰语、葡萄牙语、俄语、西班牙语、土耳其语和乌克兰语。教程、QRH、设置开关、飞机/航点 HUD、风向文字、燃油/机型文字和引擎故障对白会跟随游戏语言，并支持不重启切换。
 - **高度层显示排序：** 新增了视觉排序控制器，按高度和刷新顺序来决定飞机的遮挡关系，修复了文字被跑道或山区遮挡的问题。
+- **功能调整：** 在放置、运行和暂停状态下均可以重命名航点。
 - **美术替换：** 风向标改为更美观的实心箭头；飞机和航点 HUD 的高度/速度等级使用共用的实心方块表示；重新排布部分UI使之更美观。
 - **其他优化和重构：** 优化代码结构，对其中部分功能进行了重写和加固；将大文件拆分为多个状态组件和补丁；优化了TCAS的智能程度；缓解了内存泄漏的情况等。
 
@@ -282,6 +284,6 @@ Sometimes, accidents do happen. These rare events show up on average every 6 day
 - 开场时自动获得3个等待区升级。
 - 升级现在每半天刷新一次。
 - 飞出屏幕相当于飞入禁飞区。
-- 放置航点时先按 `Space` 就可以对航点命名。名字可以是5个字母+数字的任意组合。
+- 放置航点时，或将鼠标指向已有航点后，按下`Space`，即可重命名航点。
 
 <img src="img/waypoint_name_cn.png" width=100% height=100%>
