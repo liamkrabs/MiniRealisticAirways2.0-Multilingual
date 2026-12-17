@@ -17,7 +17,7 @@ Adds realistic air traffic control mechanics and 15-language support to the Mini
 
 ## Installation
 
-> Requires the Steam Mod branch of **Mini Airways** with **BepInEx 5** installed.
+> Requires the Steam Mod branch of **Mini Airways**.
 
 1. Download the latest release from the [Releases](https://github.com/liamkrabs/MiniRealisticAirways2.0-Multilingual/releases/) page.
 2. Exit the game, extract the archive, and merge the `BepInEx` folder into your game's root directory (or replace `BepInEx/plugins/MiniRealisticAirways.dll`, keeping any backup outside `plugins`).
@@ -43,7 +43,7 @@ Adds realistic air traffic control mechanics and 15-language support to the Mini
 
 <h2 id="迷你真实空管">迷你真实空管</h2>
 
-> 为《迷你空管》Mod 分支加入拟真管制玩法与 15 种界面语言支持，需要 **BepInEx 5**。
+> 为《迷你空管》Mod 分支加入拟真管制玩法与 15 种界面语言支持。
 
 ### 预览
 
