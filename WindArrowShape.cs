@@ -2,24 +2,33 @@ using System;
 
 namespace MiniRealisticAirways;
 
-// 与确认的 SVG 相同的四边形，默认向左，与游戏原始 Arrow Left 一致；透明轮廓不依赖 UI 网格支持。
+// Match ClockDial's visible diameter without depending on Base Mod. Keep the
+// three convex vertices on the ring's centreline, and the rear notch open.
 internal static class WindArrowShape
 {
-	internal const int Width = 192;
-	internal const int Height = 176;
+    internal const int Width = 180, Height = Width;
+    internal const float Outer = 88f, Inner = 81f, Radius = (Outer + Inner) / 2f;
+    // The original left-pointing arrow has length 192 and half-width 88.
+    // Its circumcentre is (length² + half-width²) / (2 * length) from the tip.
+    private const float Scale = Radius * 384f / (192f * 192f + 88f * 88f);
+    internal const float Rear = 192f * Scale - Radius;
+    internal const float HalfSpan = 88f * Scale;
+    internal const float Notch = 148f * Scale - Radius;
 
-	internal static byte Coverage(int x, int y)
-	{
-		int covered = 0;
-		const int samples = 4;
-		for (int sy = 0; sy < samples; sy++)
-		for (int sx = 0; sx < samples; sx++)
-		{
-			float px = 176f - (y + (sy + 0.5f) / samples);
-			float py = x + (sx + 0.5f) / samples;
-			float distance = Math.Abs(px - 88f);
-			if (distance <= 88f * py / 192f && py <= 148f + distance * 0.5f) covered++;
-		}
-		return (byte)((covered * 255 + 8) / 16);
-	}
+    internal static byte Coverage(int x, int y)
+    {
+        int covered = 0;
+        const int samples = 4;
+        for (int sy = 0; sy < samples; sy++)
+        for (int sx = 0; sx < samples; sx++)
+        {
+            float px = x + (sx + .5f) / samples - Width * .5f;
+            float py = Math.Abs(y + (sy + .5f) / samples - Height * .5f);
+            float d2 = px * px + py * py;
+            if (d2 > Outer * Outer) continue;
+            if (d2 >= Inner * Inner || (py <= (px + Radius) * (88f / 192f) && px <= Notch + py * .5f))
+                covered++;
+        }
+        return (byte)((covered * 255 + 8) / 16);
+    }
 }

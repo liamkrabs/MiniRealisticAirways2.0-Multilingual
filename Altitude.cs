@@ -17,11 +17,11 @@ public class Altitude : MonoBehaviour
 
 	public static bool InputClimb()
 	{
-		return Input.GetKeyDown(KeyCode.W) || (!Input.GetKey(KeyCode.LeftShift) && Input.GetAxis("Mouse ScrollWheel") > 0f);
+		return FlightBindings.Pressed(FlightAction.AltitudeUp);
 	}
 
 	public static bool InputDescend()
 	{
-		return Input.GetKeyDown(KeyCode.S) || (!Input.GetKey(KeyCode.LeftShift) && Input.GetAxis("Mouse ScrollWheel") < 0f);
+		return FlightBindings.Pressed(FlightAction.AltitudeDown);
 	}
 }

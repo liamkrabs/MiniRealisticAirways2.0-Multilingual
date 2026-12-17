@@ -8,6 +8,7 @@ internal class PatchSetFlyHeadingFloat
 {
 	private static bool Prefix(float heading, Aircraft __instance, out float __state)
 	{
+		LandingClearance.Cancel(__instance);
 		__state = TargetSpeedProtection.Capture(__instance);
 		return true;
 	}

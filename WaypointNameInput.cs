@@ -10,6 +10,47 @@ public class WaypointNameInput : MonoBehaviour
 
 	public bool active;
 
+	internal WaypointAutoHover orbit_;
+	internal CorridorName corridor_;
+	internal Waypoint Point => waypoint_ != null ? (Waypoint)waypoint_ : orbit_;
+	internal bool Visible => corridor_ != null || (Point != null && !Point.Invisible);
+
+	// Keep non-heading names separate from altitude and speed hit testing.
+	private static WaypointNameInput RenameTarget()
+	{
+		var props = WaypointPropsManager.Instance;
+		if (props != null && props.HasPlacingProps)
+		{
+			var current = props.currentPlacingWaypoint;
+			return current == null ? null : current.GetComponent<WaypointNameInput>();
+		}
+		if (CorridorName.Preview != null && CorridorName.Preview.isActiveAndEnabled)
+			return CorridorName.Preview;
+		WaypointNameInput nearest = null;
+		float best = float.PositiveInfinity;
+		foreach (var input in inputs_)
+		{
+			if (input == null || !input.isActiveAndEnabled || input.Point == null || !input.Visible) continue;
+			if (PointerUtility.TryGetDistance(input.transform, ref mainCamera_, out float d)
+				&& (d < best || (d == best && input.GetInstanceID() < nearest.GetInstanceID())))
+			{
+				best = d;
+				nearest = input;
+			}
+		}
+		if (nearest != null) return nearest;
+		if (hovered_ != null && hovered_.Visible) return hovered_;
+		if (!PointerUtility.TryGetPointer(ref mainCamera_, out Vector2 pointer)) return null;
+		// Shared endpoints belong to the last placed segment, like Base Mod's relocate tool.
+		for (int i = inputs_.Count - 1; i >= 0; i--)
+		{
+			var input = inputs_[i];
+			if (input != null && input.isActiveAndEnabled && input.corridor_ != null
+				&& input.corridor_.Contains(pointer)) return input;
+		}
+		return null;
+	}
+
 	private const int MAX_LENGTH = 5;
 	private string originalText_;
 	private static bool resumeOnConfirm_;
@@ -74,7 +115,13 @@ public class WaypointNameInput : MonoBehaviour
 				hovered_ = input;
 			}
 		}
-		if (focused_ != null && (!focused_.isActiveAndEnabled || focused_.waypoint_ == null || focused_.waypoint_.Invisible || !focused_.active))
+		// Drag/rotation owns input independently of the pointer location.
+		var editing = inputs_.Find(input => input != null && input.isActiveAndEnabled && input.waypoint_ != null && input.waypoint_ is BaseWaypointAutoHeading
+			&& input.waypoint_.GetFieldValue<object>("state")?.ToString() is "WaitingForPlacing" or "WaitingForLockingRotation" or "WaitingForSelectingRunway" || (input != null && input.isActiveAndEnabled && input.waypoint_ is BaseWaypointAutoHeading && input.waypoint_.GetFieldValue<object>("state")?.ToString() == "WaitingForRepositioning" && Input.GetMouseButton(0)));
+		if (editing != null) hovered_ = editing;
+		if (WaypointPropsManager.Instance != null && WaypointPropsManager.Instance.HasPlacingProps)
+			hovered_ = inputs_.Find(input => input != null && input.waypoint_ == WaypointPropsManager.Instance.currentPlacingWaypoint && input.isActiveAndEnabled);
+		if (focused_ != null && (!focused_.isActiveAndEnabled || !focused_.Visible || !focused_.active))
 		{
 			EndSession();
 		}
@@ -84,10 +131,7 @@ public class WaypointNameInput : MonoBehaviour
 			if (!CanEdit()) EndSession();
 			else if (Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0))
 			{
-				bool resume = resumeOnConfirm_;
 				EndSession();
-				// Placement owns its pause and blocks manual time control. Never release that lock.
-				if (resume) TimeManager.Instance.Resume(isManual: true);
 			}
 			else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Escape))
 			{
@@ -95,23 +139,15 @@ public class WaypointNameInput : MonoBehaviour
 			}
 			else focused_.Type(); // Continue editing after the pointer leaves the waypoint.
 		}
-		else if (!consumedFrame_ && Input.GetKeyDown(KeyCode.Space) && CanEdit())
+		else if (!consumedFrame_ && FlightBindings.Pressed(FlightAction.Rename) && CanEdit())
 		{
-			WaypointNameInput target = hovered_;
-			// A moving placement preview may not yet have followed this frame's pointer.
-			if (WaypointPropsManager.Instance != null && WaypointPropsManager.Instance.HasPlacingProps)
-			{
-				target = inputs_.Find(input => input != null && input.isActiveAndEnabled
-					&& input.waypoint_ != null && !input.waypoint_.Invisible
-					&& input.waypoint_ is BaseWaypointAutoHeading
-					&& input.waypoint_ == WaypointPropsManager.Instance.currentPlacingWaypoint);
-			}
-			if (target != null)
+			var target = RenameTarget();
+			if (target != null && target.isActiveAndEnabled && target.Visible)
 			{
 				bool hardcore = MapManager.gameMode == GameMode.HardCore;
-				if (!hardcore && Time.timeScale > 0f) TimeManager.Instance.Pause(isManual: true);
+				resumeOnConfirm_ = !hardcore && Time.timeScale > 0f;
+				if (resumeOnConfirm_) TimeManager.Instance.Pause(isManual: true);
 				// Hardcore permits naming while traffic keeps running. Never change its speed.
-				resumeOnConfirm_ = !hardcore && Time.timeScale == 0f;
 				if (!imeOwned_)
 				{
 					previousImeMode_ = Input.imeCompositionMode;
@@ -128,11 +164,13 @@ public class WaypointNameInput : MonoBehaviour
 
 	private static bool CanEdit()
 	{
+		if (FlightBindings.Consumed || Aircraft.CurrentCommandingAircraft != null) return false;
 		if (TimeManager.Instance == null || LevelManager.Instance == null
 			|| LevelManager.Instance.ShowingPauseMenu || LevelManager.Instance.ShowingOptions
 			|| (GameOverManager.Instance != null && GameOverManager.Instance.GameOverFlag)
 			|| (UpgradeManager.Instance != null && UpgradeManager.Instance.HasShowingUpgradePanel)) return false;
 		return !TimeManager.Instance.IsManualTimeControlBlocked()
+			|| (CorridorName.Preview != null && CorridorName.Preview.isActiveAndEnabled)
 			|| (WaypointPropsManager.Instance != null && WaypointPropsManager.Instance.HasPlacingProps);
 	}
 
@@ -158,6 +196,7 @@ public class WaypointNameInput : MonoBehaviour
 		}
 		consumedFrame_ = true;
 		sessionEndedFrame_ = Time.frameCount;
+		if (resumeOnConfirm_ && TimeManager.Instance != null && (cancel || !Input.GetKeyDown(KeyCode.Escape))) TimeManager.Instance.Resume(isManual: true);
 		resumeOnConfirm_ = false;
 		// Keep IME disabled through the confirming Space/click frame.
 	}

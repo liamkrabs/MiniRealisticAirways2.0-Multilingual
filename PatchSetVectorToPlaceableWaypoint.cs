@@ -8,6 +8,7 @@ internal class PatchSetVectorToPlaceableWaypoint
 {
 	private static bool Prefix(PlaceableWaypoint waypoint, Aircraft __instance, out float __state)
 	{
+		LandingClearance.Cancel(__instance);
 		__state = TargetSpeedProtection.Capture(__instance);
 		return true;
 	}

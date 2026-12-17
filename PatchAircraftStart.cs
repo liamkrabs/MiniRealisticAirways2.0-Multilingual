@@ -8,6 +8,7 @@ internal class PatchAircraftStart
 {
 	private static void Postfix(ref Aircraft __instance)
 	{
+		if (!FlightSession.Enabled) return;
 		if (__instance == null)
 		{
 			return;

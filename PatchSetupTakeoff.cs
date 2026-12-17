@@ -8,6 +8,8 @@ internal class PatchSetupTakeoff
 {
 	private static bool Prefix(ref TakeoffTask __instance)
 	{
+		if (!FlightSession.Enabled) return true;
+		if (!PatchTakeoffTaskOnPointUp.ValidateTakeoff(__instance)) return false;
 		if (__instance == null || AircraftManager.Instance == null)
 		{
 			return true;
@@ -25,6 +27,7 @@ internal class PatchSetupTakeoff
 
 	private static void Postfix(ref TakeoffTask __instance)
 	{
+		if (!FlightSession.Enabled) return;
 		if (AircraftManager.Instance == null)
 		{
 			return;

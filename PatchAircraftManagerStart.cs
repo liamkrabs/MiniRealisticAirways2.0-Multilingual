@@ -8,6 +8,7 @@ internal class PatchAircraftManagerStart
 {
 	private static bool Prefix(ref AircraftManager __instance)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (__instance == null)
 		{
 			return true;
@@ -21,6 +22,7 @@ internal class PatchAircraftManagerStart
 
 	private static void Postfix()
 	{
+		if (!FlightSession.Enabled) return;
 		// Do not rely solely on Plugin's scene callback/coroutine: AircraftManager.Start
 		// is the authoritative point at which gameplay services are available.
 		Plugin.TryInitializeMapServices();

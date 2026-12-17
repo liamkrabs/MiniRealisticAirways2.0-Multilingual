@@ -1,277 +1,150 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using TMPro;
 using UIComponents.Modals;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace MiniRealisticAirways;
 
-/// <summary>
-/// Owns the mod tutorial and QRH button. All text is resolved through
-/// <see cref="ModLocalization"/> so language changes apply to an already-open
-/// modal and to the menu without restarting the game.
-/// </summary>
+// The first flight and manual use identical text, including the player's
+// current bindings. Reading a single topic never consumes the first flight.
 public static class Tutorial
 {
-	public static Button tutorialButton;
+    internal static readonly string[] Topics = { "altitude", "speed", "type", "events", "wind", "last" };
+    private const string Seen = "MiniRealisticAirways.FirstFlightGuide.v1";
+    private static ModalWithButton modal;
+    private static int index;
+    private static NextButton next;
+    private static RectTransform close;
+    private static Vector2 closeAtEnd, closeWithNext;
 
-	private static ModalWithButton modal;
+    internal static string Heading(int page) => ModLocalization.Get("tutorial.page." + Topics[page] + ".heading");
+    internal static bool Visible => modal != null;
 
-	private static int tutorialPage;
+    internal static GameObject ShowFirstFlight()
+    {
+        if (PlayerPrefs.GetInt(Seen, 0) != 0) return null;
+        var guide = Open(0);
+        if (guide != null)
+        {
+            PlayerPrefs.SetInt(Seen, 1);
+            PlayerPrefs.Save();
+        }
+        return guide;
+    }
 
-	private static bool localeSubscribed_;
+    internal static GameObject Open(int page)
+    {
+        if (modal != null || ModalManager.Instance == null) return null;
+        modal = ModalManager.NewModalWithButtonStatic("MiniRealisticAirways.Guide");
+        if (modal == null) return null;
+        // The game's ModalManager is under the sliding home panel.
+        // Keep the dialog in menu canvas coordinates while Manual/Maps is open.
+        var menu = UnityEngine.Object.FindObjectOfType<MainMenuManager>();
+        var home = HarmonyLib.AccessTools.Field(typeof(MainMenuManager), "MainRT").GetValue(menu) as RectTransform;
+        modal.transform.SetParent(home.parent, false);
+        modal.transform.SetAsLastSibling();
+        var body = modal.description.rectTransform;
+        body.anchorMin = body.anchorMax = body.pivot = new Vector2(.5f, .5f);
+        body.anchoredPosition = new Vector2(0, -16);
+        body.sizeDelta = new Vector2(1340, 420);
+        modal.heading.gameObject.SetActive(false);
+        modal.description.enableWordWrapping = true;
+        modal.description.lineSpacing = 6;
+        index = page;
+        // Keep the stock close handler and borrow the actual manual's Next
+        // control. The hidden centre action must never take focus.
+        modal.button.gameObject.SetActive(false);
+        close = (RectTransform)modal.GetComponentInChildren<CloseButton>(true).transform;
+        closeAtEnd = close.anchoredPosition;
+        // The inactive mobile table is also loaded on Windows. Resolve the
+        // button from the live PC manual instead of the first serialized table.
+        var book = home.parent.GetComponentInChildren<UIComponents.Modals.TutorialModal>(true);
+        // Match the existing grey bar and its physical sizes. Only this
+        // text-only page gets more space for paragraphs instead of a video.
+        float barWidth = book != null ? ((RectTransform)book.title.transform.parent).rect.width : 1007.4f;
+        ((RectTransform)modal.title.transform.parent).SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, barWidth);
+        modal.title.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, barWidth);
+        modal.title.enableAutoSizing = false;
+        modal.title.fontSize = book != null ? book.title.fontSize : 34.5f;
+        modal.description.enableAutoSizing = false;
+        modal.description.fontSize = book != null ? book.description.fontSize : 26.9f;
+        var template = book != null ? book.GetComponentInChildren<NextButton>(true) : null;
+        next = null;
+        if (template != null)
+        {
+            next = UnityEngine.Object.Instantiate(template, close.parent, false);
+            next.name = "Next";
+            var prev = book.GetComponentInChildren<PrevButton>(true);
+            closeWithNext = prev != null ? ((RectTransform)prev.transform).anchoredPosition
+                : closeAtEnd - Vector2.right * (close.rect.width + 30);
+            next.gameObject.SetActive(true);
+            next.onClick.AddListener(Advance);
+        }
+        var toggle = modal.GetComponentInChildren<DontShowAgainToggle>(true);
+        if (toggle != null) toggle.gameObject.SetActive(false);
+        Render();
+        modal.Show();
+        if (!modal.GetComponent<CanvasGroup>().interactable)
+        {
+            modal.PostHide();
+            modal = null;
+            return null;
+        }
+        ModalTypographyController.Attach(modal)?.ScheduleRefresh(ModLocalization.Revision);
+        return modal.gameObject;
+    }
 
-	private static bool manualSessionActive_;
+    private static bool HasNext => next != null && index + 1 < Topics.Length;
 
-	private static bool modalManualTrigger_;
+    private static void Advance()
+    {
+        if (!HasNext) return;
+        index++;
+        Render();
+    }
 
-	private static QrhButtonLayoutController qrhLayout_;
+    internal static void Close()
+    {
+        if (modal != null && modal.GetComponent<CanvasGroup>().interactable)
+            modal.GetComponentInChildren<CloseButton>(true).onClick.Invoke();
+    }
 
-	private static Button qrhSourceButton_;
+    private static void Render()
+    {
+        if (modal == null) return;
+        modal.SetTitle(ModLocalization.Get("tutorial.title") + "-" + Heading(index));
+        modal.SetDescription(ModLocalization.Get("tutorial.page." + Topics[index] + ".description").Trim());
+        modal.SetDescriptionTextAlign(ModLocalization.IsRtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Left);
+        if (next != null) next.gameObject.SetActive(HasNext);
+        // The current host lays out the visible footer from the right edge.
+        // Standalone and older hosts retain the stock right-anchored offsets.
+        if (close.parent is RectTransform line && line.TryGetComponent<UnityEngine.UI.HorizontalLayoutGroup>(out _))
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(line);
+        else
+            close.anchoredPosition = HasNext ? closeWithNext : closeAtEnd;
+        ModalTypographyController.Attach(modal)?.ApplyNow();
+    }
 
-	private static readonly List<TutorialPage> tutorialPages = new List<TutorialPage>
-	{
-		new TutorialPage("tutorial.page.altitude.heading", "tutorial.page.altitude.description"),
-		new TutorialPage("tutorial.page.speed.heading", "tutorial.page.speed.description"),
-		new TutorialPage("tutorial.page.type.heading", "tutorial.page.type.description"),
-		new TutorialPage("tutorial.page.events.heading", "tutorial.page.events.description"),
-		new TutorialPage("tutorial.page.wind.heading", "tutorial.page.wind.description"),
-		new TutorialPage("tutorial.page.last.heading", "tutorial.page.last.description"),
-		new TutorialPage("tutorial.page.thanks.heading", "tutorial.page.thanks.description")
-	};
+    public static void SubscribeLocaleChanges()
+    {
+        ModLocalization.LocaleChanged -= OnLocaleChanged;
+        ModLocalization.LocaleChanged += OnLocaleChanged;
+    }
 
-	public static IEnumerator ShowTutorialCoroutine(bool manualTrigger = false)
-	{
-		if (manualTrigger)
-		{
-			if (tutorialButton == null || manualSessionActive_ || modal != null)
-			{
-				yield break;
-			}
-			manualSessionActive_ = true;
-		}
-		else
-		{
-			yield return new WaitForSeconds(1f);
-			if (modal != null)
-			{
-				yield break;
-			}
-		}
+    internal static void ResetSceneState()
+    {
+        modal = null;
+        next = null;
+        close = null;
+        ModLocalization.LocaleChanged -= OnLocaleChanged;
+    }
 
-		yield return new WaitUntil(() => ModalManager.Instance != null);
-		if (manualTrigger && tutorialButton == null)
-		{
-			manualSessionActive_ = false;
-			yield break;
-		}
+    private static void OnLocaleChanged(string code)
+    {
+        if (Plugin.windsock_ != null) Plugin.windsock_.RefreshText();
+        Render();
+    }
 
-		tutorialPage = 0;
-		ShowModTutorial(manualTrigger);
-		if (modal == null)
-		{
-			manualSessionActive_ = false;
-			yield break;
-		}
-
-		yield return new WaitUntil(() => modal == null);
-		tutorialPage = 0;
-		modalManualTrigger_ = false;
-		manualSessionActive_ = false;
-	}
-
-	/// <summary>Updates the cloned menu button while retaining stock font localization.</summary>
-	public static void SetQRHText()
-	{
-		if (tutorialButton == null)
-		{
-			return;
-		}
-		string text = ModLocalization.Get("tutorial.qrh");
-		qrhLayout_ = qrhLayout_ == null ? QrhButtonLayoutController.Attach(tutorialButton, qrhSourceButton_) : qrhLayout_;
-		qrhLayout_?.SetSource(qrhSourceButton_);
-		qrhLayout_?.SetLocalizedText(text);
-	}
-
-	internal static void SetQRHSource(Button sourceButton)
-	{
-		qrhSourceButton_ = sourceButton;
-		if (qrhLayout_ != null)
-		{
-			qrhLayout_.SetSource(sourceButton);
-		}
-	}
-
-	public static void SubscribeLocaleChanges()
-	{
-		ModLocalization.Initialize();
-		if (localeSubscribed_)
-		{
-			return;
-		}
-		ModLocalization.LocaleChanged += OnLocaleChanged;
-		localeSubscribed_ = true;
-	}
-
-	public static void UnsubscribeLocaleChanges()
-	{
-		if (localeSubscribed_)
-		{
-			ModLocalization.LocaleChanged -= OnLocaleChanged;
-			localeSubscribed_ = false;
-		}
-	}
-
-	/// <summary>Clears scene-owned UI references when a menu/map is replaced.</summary>
-	internal static void ResetSceneState()
-	{
-		manualSessionActive_ = false;
-		modalManualTrigger_ = false;
-		modal = null;
-		tutorialButton = null;
-		qrhLayout_ = null;
-		qrhSourceButton_ = null;
-		tutorialPage = 0;
-		UnsubscribeLocaleChanges();
-	}
-
-	private static void OnLocaleChanged(string localeCode)
-	{
-		SetQRHText();
-		if (Plugin.windsock_ != null)
-		{
-			Plugin.windsock_.RefreshText();
-		}
-		RefreshModalLocalization();
-	}
-
-	/// <summary>Compatibility helper retained for older callers; English is the default locale.</summary>
-	public static bool ShowEnLocale()
-	{
-		return string.Equals(ModLocalization.CurrentLocaleCode, "en", StringComparison.OrdinalIgnoreCase);
-	}
-
-	private static void ShowModTutorial(bool manualTrigger)
-	{
-		if (tutorialPages.Count == 0)
-		{
-			return;
-		}
-		modalManualTrigger_ = manualTrigger;
-		modal = ModalManager.NewModalWithButtonStatic(manualTrigger ? "MiniRealisticAirways" + UnityEngine.Random.value : "MiniRealisticAirways");
-		if (modal == null)
-		{
-			return;
-		}
-		ApplyModalLocalization();
-		modal.Show();
-		// Show/OnEnable runs the stock modal localizers. The controller owns the
-		// four Mod text nodes and performs the authoritative second commit after
-		// those callbacks and the first Canvas layout pass.
-		ModalTypographyController.Attach(modal)?.ScheduleRefresh(ModLocalization.Revision);
-		// ModalWithButton.Show() intentionally does nothing when the stock
-		// "don't show again" flag is set. Release that invisible instance so the
-		// coroutine cannot hold a stale modal and block the resident QRH button.
-		CanvasGroup canvasGroup = modal.GetComponent<CanvasGroup>();
-		if (canvasGroup != null && !canvasGroup.interactable)
-		{
-			UnityEngine.Object.Destroy(modal.gameObject);
-			modal = null;
-		}
-	}
-
-	private static void RefreshModalLocalization()
-	{
-		if (modal == null)
-		{
-			return;
-		}
-		ApplyModalLocalization();
-	}
-
-	private static void ApplyModalLocalization()
-	{
-		if (modal == null || tutorialPages.Count == 0)
-		{
-			return;
-		}
-		if (tutorialPage < 0)
-		{
-			tutorialPage = 0;
-		}
-		if (tutorialPage >= tutorialPages.Count)
-		{
-			tutorialPage = tutorialPages.Count - 1;
-		}
-		TutorialPage page = tutorialPages[tutorialPage];
-		modal.SetTitle(ModLocalization.Get("tutorial.title"));
-		modal.SetHeading(ModLocalization.Get(page.HeadingKey_));
-		modal.SetDescription(ModLocalization.Get(page.DescriptionKey_));
-		SetButton(modal, modalManualTrigger_);
-		// ArabicTextFormatter supplies visual-order presentation forms and leaves
-		// TMP's RTL pass disabled. Alignment is therefore independent: Arabic
-		// modal copy is right aligned, while the stock button remains centered.
-		modal.SetDescriptionTextAlign(ModLocalization.IsRtl ? TextAlignmentOptions.Right : (IsLastPage() ? TextAlignmentOptions.Center : TextAlignmentOptions.Left));
-		DontShowAgainToggle dontShowAgainToggle = modal.GetComponentInChildren<DontShowAgainToggle>();
-		if (dontShowAgainToggle != null)
-		{
-			dontShowAgainToggle.gameObject.SetActive(IsLastPage() && !modalManualTrigger_);
-		}
-		CloseButton closeButton = modal.GetComponentInChildren<CloseButton>();
-		if (closeButton != null)
-		{
-			closeButton.gameObject.SetActive(IsLastPage() || modalManualTrigger_);
-		}
-		ApplyModalTypography();
-	}
-
-	private static void ApplyModalTypography()
-	{
-		if (modal == null)
-		{
-			return;
-		}
-		ModalTypographyController.Attach(modal)?.ApplyNow();
-	}
-
-	private static void SetButton(ModalWithButton currentModal, bool manualTrigger)
-	{
-		if (currentModal == null || currentModal.button == null || currentModal.description == null)
-		{
-			return;
-		}
-		if (IsLastPage())
-		{
-			currentModal.button.onClick.RemoveAllListeners();
-			currentModal.button.gameObject.SetActive(false);
-			LinkHandler linkHandler = currentModal.description.GetComponent<LinkHandler>();
-			if (linkHandler == null)
-			{
-				linkHandler = currentModal.description.gameObject.AddComponent<LinkHandler>();
-			}
-			linkHandler.url = ModLocalization.Get("tutorial.docsUrl");
-			linkHandler.originalVersionUrl = ModLocalization.Get("tutorial.originalUrl");
-			return;
-		}
-
-		currentModal.button.gameObject.SetActive(true);
-		// SetButtonOnClick appends to UnityEvent. Clear the previous page/locale
-		// listener so changing language while the modal is open cannot advance two
-		// pages from one click.
-		currentModal.button.onClick.RemoveAllListeners();
-		currentModal.SetButtonText(ModLocalization.Get("tutorial.next"));
-		currentModal.SetButtonOnClick(delegate
-		{
-			tutorialPage = Math.Min(tutorialPages.Count - 1, tutorialPage + 1);
-			currentModal.PostHide();
-			ShowModTutorial(manualTrigger);
-		});
-	}
-
-	private static bool IsLastPage()
-	{
-		return tutorialPage >= tutorialPages.Count - 1;
-	}
+    public static bool ShowEnLocale() =>
+        string.Equals(ModLocalization.CurrentLocaleCode, "en", StringComparison.OrdinalIgnoreCase);
 }

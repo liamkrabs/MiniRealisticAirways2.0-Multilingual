@@ -51,51 +51,18 @@ public class AircraftSpeed : Speed
 		return SpeedLevel.Fast;
 	}
 
-	public void AircraftSpeedUp()
-	{
-		if (aircraft_ != null && aircraft_.state != Aircraft.State.TakingOff && !speedDisabled_ && !(aircraft_.targetSpeed >= Speed.ToGameSpeed(MaxSpeed())))
-		{
-			// 非标准 targetSpeed（如落地过渡值）可能让 +1 越过枚举边界，钳制在机型上限内。
-			SpeedLevel nextLevel = Speed.ToModSpeed(aircraft_.targetSpeed) + 1;
-			if (nextLevel > MaxSpeed())
-			{
-				nextLevel = MaxSpeed();
-			}
-			float targetSpeed = Speed.ToGameSpeed(nextLevel);
-			aircraft_.targetSpeed = targetSpeed;
-			if (!transitioning_)
-			{
-				StartCoroutine(SpeedTransitionCoroutine(targetSpeed));
-			}
-		}
-	}
-
-	public void AircraftSlowDown()
-	{
-		if (aircraft_ != null && aircraft_.state != Aircraft.State.TakingOff && !speedDisabled_ && !(aircraft_.targetSpeed <= Speed.ToGameSpeed(SpeedLevel.Slow)))
-		{
-			// 下限钳制在 Slow，避免低速边界值（如 21）算出 Stopped 使空中目标速度归零。
-			SpeedLevel nextLevel = Speed.ToModSpeed(aircraft_.targetSpeed) - 1;
-			if (nextLevel < SpeedLevel.Slow)
-			{
-				nextLevel = SpeedLevel.Slow;
-			}
-			float targetSpeed = Speed.ToGameSpeed(nextLevel);
-			aircraft_.targetSpeed = targetSpeed;
-			if (!transitioning_)
-			{
-				StartCoroutine(SpeedTransitionCoroutine(targetSpeed));
-			}
-		}
-	}
+	internal SpeedLevel RequestedSpeed => TakeoffOrders.Pending(aircraft_) ? TakeoffOrders.Get(aircraft_).Speed ?? SpeedLevel.Normal : Speed.ToModSpeed(aircraft_.targetSpeed);
+	public void AircraftSpeedUp() => SetTargetSpeed((SpeedLevel)Mathf.Min((int)MaxSpeed(), (int)RequestedSpeed + 1));
+	public void AircraftSlowDown() => SetTargetSpeed((SpeedLevel)Mathf.Max((int)SpeedLevel.Slow, (int)RequestedSpeed - 1));
 
 	// A waypoint requests an exact level, even when the old value rounds to that level.
 	internal bool SetTargetSpeed(SpeedLevel level)
 	{
-		if (aircraft_ == null || aircraft_.state == Aircraft.State.TakingOff || speedDisabled_) return false;
+		if (aircraft_ == null || speedDisabled_ || AircraftState.DisableStateOnTouchedDown(aircraft_)) return false;
 		SpeedLevel maximum = MaxSpeed();
 		if (level < SpeedLevel.Slow) level = SpeedLevel.Slow;
 		if (level > maximum) level = maximum;
+		if (TakeoffOrders.Pending(aircraft_)) { TakeoffOrders.Get(aircraft_).Speed = level; return true; }
 		float target = Speed.ToGameSpeed(level);
 		if (aircraft_.targetSpeed == target) return true;
 		aircraft_.targetSpeed = target;

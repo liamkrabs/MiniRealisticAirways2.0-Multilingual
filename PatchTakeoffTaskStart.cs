@@ -10,6 +10,7 @@ internal class PatchTakeoffTaskStart
 {
 	private static void Postfix(ref TakeoffTask __instance, ref Image ___AP)
 	{
+		if (!FlightSession.Enabled) return;
 		if (__instance == null)
 		{
 			return;
@@ -24,7 +25,7 @@ internal class PatchTakeoffTaskStart
 		if (___AP != null)
 		{
 			___AP.raycastTarget = true;
-			___AP.transform.DOScale(baseAircraftType.GetScaleFactor(), 0.5f).SetUpdate(isIndependentUpdate: true);
+			___AP.transform.DOScale(baseAircraftType.GetScaleFactor(), 0.5f).SetLink(___AP.gameObject).SetUpdate(isIndependentUpdate: true);
 		}
 		if (__instance.Panel != null)
 		{

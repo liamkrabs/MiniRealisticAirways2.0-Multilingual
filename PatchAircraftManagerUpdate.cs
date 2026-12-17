@@ -9,12 +9,13 @@ internal class PatchAircraftManagerUpdate
 {
 	private static void Postfix(Camera ____camera)
 	{
-		if (____camera == null || Time.timeScale == 0f)
+		if (!FlightSession.Enabled) return;
+		if (____camera == null || !FlightInputContext.CanFly)
 		{
 			return;
 		}
 		// 航点命名会话激活期间，W/A/S/D 与滚轮属于文本输入，不下发飞机指令。
-		if (WaypointNameInput.AnyActive || WaypointNameInput.HoveredTarget != null)
+		if (Aircraft.CurrentCommandingAircraft == null && WaypointNameInput.HoveredTarget != null)
 		{
 			return;
 		}
@@ -28,7 +29,7 @@ internal class PatchAircraftManagerUpdate
 		}
 		Vector3 vector = ____camera.ScreenToWorldPoint(Input.mousePosition);
 		float num = float.PositiveInfinity;
-		Aircraft aircraft = null;
+		Aircraft aircraft = Aircraft.CurrentCommandingAircraft;
 		const float SelectionRadiusPerOrthographicSize = 2f / 13f;
 		float num2 = SelectionRadiusPerOrthographicSize * ____camera.orthographicSize;
 		float maxDistanceSquared = num2 * num2;
@@ -38,7 +39,7 @@ internal class PatchAircraftManagerUpdate
 			return;
 		}
 		Aircraft[] array = aircraft2;
-		foreach (Aircraft aircraft3 in array)
+		foreach (Aircraft aircraft3 in aircraft != null ? Array.Empty<Aircraft>() : array)
 		{
 			if (aircraft3 == null)
 			{
@@ -62,7 +63,7 @@ internal class PatchAircraftManagerUpdate
 			{
 				aircraftSpeed.AircraftSpeedUp();
 			}
-			else if (climb)
+			if (climb)
 			{
 				aircraftAltitude.AircraftClimb();
 			}

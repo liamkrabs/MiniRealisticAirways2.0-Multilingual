@@ -47,11 +47,11 @@ public class Speed : MonoBehaviour
 
 	public static bool InputSpeedUp()
 	{
-		return Input.GetKeyDown(KeyCode.D) || (Input.GetKey(KeyCode.LeftShift) && Input.GetAxis("Mouse ScrollWheel") > 0f);
+		return FlightBindings.Pressed(FlightAction.SpeedUp);
 	}
 
 	public static bool InputSlowDown()
 	{
-		return Input.GetKeyDown(KeyCode.A) || (Input.GetKey(KeyCode.LeftShift) && Input.GetAxis("Mouse ScrollWheel") < 0f);
+		return FlightBindings.Pressed(FlightAction.SpeedDown);
 	}
 }

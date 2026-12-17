@@ -40,7 +40,7 @@ public class WaypointSpeed : Speed
 			Object.Destroy(base.gameObject);
 			return;
 		}
-		if (Time.timeScale == 0f || WaypointNameInput.AnyActive || !(waypoint_ is BaseWaypointAutoHeading))
+		if (!FlightInputContext.CanFly || Aircraft.CurrentCommandingAircraft != null || !(waypoint_ is BaseWaypointAutoHeading))
 		{
 			return;
 		}

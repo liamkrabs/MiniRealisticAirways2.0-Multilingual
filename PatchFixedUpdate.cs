@@ -26,6 +26,7 @@ internal class PatchFixedUpdate
 
 	private static bool Prefix(ref Aircraft __instance)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (__instance == null)
 		{
 			return true;
@@ -55,27 +56,24 @@ internal class PatchFixedUpdate
 			aircraftState.weatherAffected_ = false;
 			return true;
 		}
-		if (aircraftState.weatherAffected_)
-		{
-			return true;
-		}
 		AircraftAltitude aircraftAltitude_ = aircraftState.aircraftAltitude_;
 		if (aircraftAltitude_ == null)
 		{
 			return true;
 		}
-		if (aircraftAltitude_.altitude_ < AltitudeLevel.High && __instance.AP != null && EventManager.weather_.InCell(__instance.AP.transform.position))
+		if (__instance.AP != null && EventManager.weather_.InCell(__instance.AP.transform.position))
 		{
-			Plugin.Log.LogInfo("Aircraft entered weather cell.");
-			aircraftState.weatherAffected_ = true;
-			if (RestrictedAreaManager.Instance != null)
+			if (!aircraftState.weatherAffected_) Plugin.Log.LogInfo("Aircraft entered weather cell.");
+
+			if (!aircraftState.weatherAffected_ && RestrictedAreaManager.Instance != null)
 			{
 				RestrictedAreaManager.Instance.AreaEnter(__instance);
 			}
-			if (__instance.state != Aircraft.State.Landing && aircraftAltitude_.tcasAction_ == TCASAction.None)
+			aircraftState.weatherAffected_ = true;
+			if (__instance.state != Aircraft.State.Landing)
 			{
 				AltitudeLevel previousTarget = aircraftAltitude_.targetAltitude_;
-				aircraftAltitude_.EmergencySetTargetAltitude(AltitudeLevel.High);
+				SafetyDirector.Hazard(__instance, "Weather", "WX", AltitudeLevel.High);
 				if (previousTarget != aircraftAltitude_.targetAltitude_) Plugin.Log.LogInfo("Weather effected, emergency climbing.");
 			}
 		}

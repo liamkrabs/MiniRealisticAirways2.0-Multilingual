@@ -89,6 +89,11 @@ internal partial class WindSock
 			WaitForSeconds updateDelay = new WaitForSeconds(timeGradient);
 			for (int i = 0; i < UPDATE_COUNT && windsock_ != null; i++)
 			{
+				// Keep the same trend when the setting is restored; never start
+				// a second simulation or reroll the wind on every toggle.
+				if (Settings.DISABLE_WIND)
+					yield return new WaitUntil(() => !Settings.DISABLE_WIND || windsock_ == null);
+				if (windsock_ == null) yield break;
 				windDirection_ += windGradient;
 				CorrectWindDirection();
 				yield return updateDelay;

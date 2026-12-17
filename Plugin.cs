@@ -7,7 +7,26 @@ using UnityEngine.SceneManagement;
 
 namespace MiniRealisticAirways;
 
+// Legacy identities are accepted only for users upgrading one plugin at a time.
+internal static class BaseModIdentity
+{
+    internal const string PluginId = "com.mini.airways.basemod";
+    internal const string PreviousId = "com.mini.airways.mapport";
+    internal const string AssemblyName = "MiniAirwaysBaseMod";
+    private const string PreviousName = "MiniAirwaysMapPort";
+    internal static bool Matches(string name) => name == AssemblyName || name == PreviousName;
+
+    internal static Type Api(System.Reflection.Assembly assembly)
+    {
+        string entry = assembly.GetName().Name == PreviousName
+            ? PreviousName + ".MapPortCompatibilityApi" : AssemblyName + ".BaseModCompatibilityApi";
+        return assembly.GetType(entry, false);
+    }
+}
+
 [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
+[BepInDependency(BaseModIdentity.PluginId, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(BaseModIdentity.PreviousId, BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BaseUnityPlugin
 {
 	internal static ManualLogSource Log;
@@ -47,7 +66,7 @@ public class Plugin : BaseUnityPlugin
 			Log.LogError("MiniRealisticAirways localization catalog validation failed: " + catalogError);
 		}
 		// Subscribe once to the game's locale service before any cloned UI is
-		// created. The catalog is embedded in this DLL and has no MapPort
+		// created. The catalog is embedded in this DLL and has no BaseMod
 		// dependency; subscribers update only their cached labels on a change.
 		Settings.Initialize(Config);
 		ProcessLaunchOptions();
@@ -104,7 +123,7 @@ public class Plugin : BaseUnityPlugin
 		}
 	}
 
-	// Kept private and named for the MapPort soft-compatibility bridge. The
+	// Kept private and named for the BaseMod soft-compatibility bridge. The
 	// method is static so it remains callable even if Unity destroys the plugin
 	// host object during a scene transition.
 	private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -119,24 +138,23 @@ public class Plugin : BaseUnityPlugin
 			return;
 		}
 		initializedSceneHandle_ = scene.handle;
+		FlightControlsRuntime.Ensure();
 		if (mode == LoadSceneMode.Single)
 		{
+			if (FlightBindings.Capturing) FlightBindings.CancelCapture();
+			SafetyDirector.Reset();
 			ResetSceneState();
+			if (scene.name == "Menu") FlightSession.ReturnToMenu();
+			else if (IsMapScene(scene.name))
+			{
+				CompanionMods.Bind();
+				FlightSession.StartFlight(CompanionMods.VoiceActive());
+			}
 		}
 		LogDebug("Scene loaded: " + scene.name);
 		if (scene.name == "Menu")
 		{
-			// MainMenuManager.Start is the normal path. This scene-load pass handles
-			// late plugin injection when the manager already exists; its Update
-			// postfix remains the final retry if the UI is still being built.
-			MainMenuManager manager = UnityEngine.Object.FindObjectOfType<MainMenuManager>();
-			if (manager != null)
-			{
-				if (MainMenuManagerPatch.TryEnsureButton(manager))
-				{
-					StartAutomaticTutorialIfReady();
-				}
-			}
+			Tutorial.SubscribeLocaleChanges();
 			// OptionsManager is DontDestroyOnLoad. If this plugin was injected after
 			// its Start callback, the Harmony postfix cannot run retroactively; make
 			// one cached-field bootstrap pass for the already-live instance.
@@ -144,6 +162,7 @@ public class Plugin : BaseUnityPlugin
 		}
 		if (IsMapScene(scene.name))
 		{
+			Tutorial.SubscribeLocaleChanges();
 			TryInitializeMapServices();
 		}
 	}
@@ -151,14 +170,6 @@ public class Plugin : BaseUnityPlugin
 	private static bool IsMapScene(string sceneName)
 	{
 		return sceneName == "MapPlayer" || sceneName == "London" || sceneName == "CreatorPlayer";
-	}
-
-	private static void StartAutomaticTutorialIfReady()
-	{
-		if (AudioManager.instance != null)
-		{
-			AudioManager.instance.StartCoroutine(Tutorial.ShowTutorialCoroutine());
-		}
 	}
 
 	private static void ResetSceneState()
@@ -184,7 +195,7 @@ public class Plugin : BaseUnityPlugin
 
 	internal static bool TryInitializeMapServices()
 	{
-		if (AircraftManager.Instance == null || UpgradeManager.Instance == null)
+		if (!FlightSession.Enabled || AircraftManager.Instance == null || UpgradeManager.Instance == null)
 		{
 			return false;
 		}

@@ -9,9 +9,6 @@ internal class PatchOnTriggerStay2D
 {
 	private static readonly int AircraftSafetyLayer = LayerMask.NameToLayer("AircraftSafety");
 
-	// TCAS 触发距离（平方），原魔法数字 9f。
-	private const float TcasDistanceSquared = 9f;
-
 	// Camera.main 每次调用都做场景查找；GPWS 判定在每物理帧触发，跨帧缓存。
 	private static Camera cachedMainCamera_;
 
@@ -22,6 +19,7 @@ internal class PatchOnTriggerStay2D
 
 	private static bool Prefix(Collider2D other, ref bool ___mainMenuMode, ref Aircraft __instance)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (other == null || __instance == null || ___mainMenuMode || !other.CompareTag("CollideCheck"))
 		{
 			return false;
@@ -36,76 +34,12 @@ internal class PatchOnTriggerStay2D
 			{
 				return false;
 			}
-			if (other.name == "TCAS")
-			{
-				if (aircraft.IsHovering || __instance.IsHovering)
-				{
-					return false;
-				}
-				if (!AircraftState.GetAircraftStates(__instance, out var aircraftAltitude, out aircraftSpeed, out aircraftType) || !AircraftState.GetAircraftStates(aircraft, out var aircraftAltitude2, out aircraftSpeed, out aircraftType))
-				{
-					return true;
-				}
-				if (aircraftAltitude.altitude_ == AltitudeLevel.Ground || __instance.OnTheGround || aircraftAltitude2.altitude_ == AltitudeLevel.Ground || aircraft.OnTheGround)
-				{
-					return false;
-				}
-				if (!AltitudeConflict.MayConflict(aircraftAltitude, aircraftAltitude2))
-				{
-					return false;
-				}
-				Vector2 delta = (Vector2)__instance.gameObject.transform.position - (Vector2)aircraft.gameObject.transform.position;
-				if (!Settings.DISABLE_TCAS && delta.sqrMagnitude < TcasDistanceSquared && aircraftAltitude.tcasAction_ == TCASAction.None && aircraftAltitude2.tcasAction_ == TCASAction.None)
-				{
-					AltitudeLevel previousSelf = aircraftAltitude.targetAltitude_;
-					AltitudeLevel previousOther = aircraftAltitude2.targetAltitude_;
-					if (!aircraftAltitude.IsLanding() || !aircraftAltitude2.IsLanding())
-					{
-						if (aircraftAltitude.IsLanding())
-						{
-							aircraftAltitude2.EmergencyClimb();
-						}
-						else if (aircraftAltitude2.IsLanding())
-						{
-							aircraftAltitude.EmergencyClimb();
-						}
-						else if (aircraftAltitude.targetAltitude_ == AltitudeLevel.High && (aircraftAltitude2.targetAltitude_ == AltitudeLevel.High || aircraftAltitude2.altitude_ == AltitudeLevel.High))
-						{
-							aircraftAltitude.EmergencyDescend();
-						}
-						else if (aircraftAltitude2.targetAltitude_ == AltitudeLevel.High && (aircraftAltitude.targetAltitude_ == AltitudeLevel.High || aircraftAltitude.altitude_ == AltitudeLevel.High))
-						{
-							aircraftAltitude2.EmergencyDescend();
-						}
-						else if (aircraftAltitude.targetAltitude_ == AltitudeLevel.Low && (aircraftAltitude2.targetAltitude_ == AltitudeLevel.Low || aircraftAltitude2.altitude_ == AltitudeLevel.Low))
-						{
-							aircraftAltitude.EmergencyClimb();
-						}
-						else if (aircraftAltitude2.targetAltitude_ == AltitudeLevel.Low && (aircraftAltitude.targetAltitude_ == AltitudeLevel.Low || aircraftAltitude.altitude_ == AltitudeLevel.Low))
-						{
-							aircraftAltitude2.EmergencyClimb();
-						}
-						else if (aircraftAltitude.altitude_ == AltitudeLevel.Low && aircraftAltitude2.altitude_ == AltitudeLevel.Low)
-						{
-							aircraftAltitude2.EmergencyClimb();
-						}
-						else if (aircraftAltitude.altitude_ == AltitudeLevel.High && aircraftAltitude2.altitude_ == AltitudeLevel.High)
-						{
-							aircraftAltitude2.EmergencyDescend();
-						}
-						else
-						{
-							aircraftAltitude.EmergencyClimb();
-							aircraftAltitude2.EmergencyDescend();
-						}
-					}
-					if (previousSelf != aircraftAltitude.targetAltitude_ || previousOther != aircraftAltitude2.targetAltitude_)
-						Plugin.Log?.LogInfo("TCAS activated");
-				}
-			}
+			if (other.name == "TCAS") return false; // SafetyDirector owns paired traffic prediction and notices.
+
 		}
 		else if (other.gameObject.layer == AircraftSafetyLayer)
 		{
+			if (CompanionMods.IsCruising(__instance)) return false;
 			Camera camera = cachedMainCamera_ == null ? (cachedMainCamera_ = Camera.main) : cachedMainCamera_;
 			Vector2 vector = camera == null ? new Vector2(-1f, -1f) : camera.WorldToViewportPoint(__instance.gameObject.transform.position);
 			bool flag = vector.x >= 0f && vector.x <= 1f && vector.y >= 0f && vector.y <= 1f;
@@ -118,16 +52,13 @@ internal class PatchOnTriggerStay2D
 				LevelManager.Instance.CrashGameOver(__instance, null);
 				return false;
 			}
-			if (flag && aircraftAltitude3.targetAltitude_ < AltitudeLevel.High)
+			if (flag)
 			{
-				AltitudeLevel previousTarget = aircraftAltitude3.targetAltitude_;
-			aircraftAltitude3.EmergencySetTargetAltitude(AltitudeLevel.High, priority: true);
-				if (previousTarget == aircraftAltitude3.targetAltitude_) return true;
-				Plugin.Log.LogInfo("GPWS activated, emergency climbing.");
-				if (__instance.aircraftVoiceAndSubtitles != null)
-				{
-					__instance.aircraftVoiceAndSubtitles.PlayTerrain();
-				}
+				// A level crossing at High is already safe. The stock trigger
+				// has no altitude, so passing it through can raise a false alarm.
+				if (aircraftAltitude3.altitude_ == AltitudeLevel.High && aircraftAltitude3.targetAltitude_ != AltitudeLevel.High)
+					SafetyDirector.TerrainWarning(__instance, other.gameObject);
+				return false;
 			}
 		}
 		return true;

@@ -12,11 +12,11 @@ internal class PatchTakeoffTaskOnPointUp
 		float duration = 0.5f;
 		if (__instance.Panel != null)
 		{
-			__instance.Panel.transform.DOScale(1f, duration).SetUpdate(isIndependentUpdate: true);
+			__instance.Panel.transform.DOScale(1f, duration).SetLink(__instance.gameObject).SetUpdate(isIndependentUpdate: true);
 		}
 		if (__instance.transform != null && __instance.apron != null)
 		{
-			__instance.transform.DOMove(__instance.apron.gameObject.transform.position, duration).SetUpdate(isIndependentUpdate: true);
+			__instance.transform.DOMove(__instance.apron.gameObject.transform.position, duration).SetLink(__instance.gameObject).SetUpdate(isIndependentUpdate: true);
 		}
 		if (AudioManager.instance != null)
 		{
@@ -41,13 +41,22 @@ internal class PatchTakeoffTaskOnPointUp
 
 	private static bool Prefix(ref TakeoffTask __instance)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (__instance == null || !__instance.inCommand)
 		{
 			return false;
 		}
+		return true;
+	}
+
+	// Validate at the actual commit point, including callers that bypass pointer release.
+	internal static bool ValidateTakeoff(TakeoffTask task)
+	{
+		TakeoffTask __instance = task;
+		if (__instance == null) return false;
 		if (TakeoffTask.CurrentCommandingTakeoffPoint == null)
 		{
-			return true;
+			return false;
 		}
 		RunwayRef runwayRef = TakeoffTask.CurrentCommandingTakeoffPoint.GetComponent<RunwayRef>();
 		if (runwayRef == null)

@@ -55,7 +55,7 @@ public class WaypointState : MonoBehaviour
 		text.horizontalAlignment = horizontalAlignment;
 		text.verticalAlignment = VerticalAlignmentOptions.Top;
 		text.rectTransform.sizeDelta = new Vector2(2f, 1f);
-		gameObject.transform.SetParent(waypoint_.transform, worldPositionStays: false);
+		gameObject.transform.SetParent(transform, worldPositionStays: false);
 		gameObject.transform.localPosition = new Vector3(x, y, z);
 		SortingGroup sortingGroup = gameObject.AddComponent<SortingGroup>();
 		sortingGroup.sortingLayerName = "Text";
@@ -68,7 +68,7 @@ public class WaypointState : MonoBehaviour
 		for (int i = 0; i < 3; i++)
 		{
 			GameObject gameObject = new GameObject(namePrefix + (i + 1));
-			gameObject.transform.SetParent(waypoint_.transform, worldPositionStays: false);
+			gameObject.transform.SetParent(transform, worldPositionStays: false);
 			// 初始尺寸按默认字号估算，HudLayoutProfiles.ApplyWaypoint 会按实测重设。
 			gameObject.transform.localScale = new Vector3(HudLayoutProfiles.BlockSize(1f), HudLayoutProfiles.BlockSize(1f), 1f);
 			gameObject.transform.localPosition = new Vector3(0f, 0f, 4.8f);
@@ -86,43 +86,35 @@ public class WaypointState : MonoBehaviour
 
 	private void Start()
 	{
-		if (!(waypoint_ == null))
-		{
-			StartText(ref altitudeText_, 0.7f, -2f);
-			StartText(ref speedText_, 2.75f, -2f);
-			StartText(ref nameText_, 0f, 0.5f, 5f, 6f, HorizontalAlignmentOptions.Center);
-			StartText(ref nameCursor_, 0f, 0.5f, 5f, 6f);
-			nameCursor_.gameObject.SetActive(false);
-			nameText_.enableAutoSizing = false;
-			nameText_.enableWordWrapping = false;
-			nameText_.overflowMode = TextOverflowModes.Overflow;
-			StartBlockRow(ref altitudeBlocks_, "AltitudeBlock");
-			StartBlockRow(ref speedBlocks_, "SpeedBlock");
-			waypointAltitude_ = waypoint_.GetComponent<WaypointAltitude>();
-			waypointSpeed_ = waypoint_.GetComponent<WaypointSpeed>();
-			waypointNameInput_ = waypoint_.GetComponent<WaypointNameInput>();
-		}
+		waypointNameInput_ = GetComponent<WaypointNameInput>();
+		if (waypointNameInput_ == null) return;
+		StartText(ref nameText_, 0f, 0.5f, 5f, 6f, HorizontalAlignmentOptions.Center);
+		StartText(ref nameCursor_, 0f, 0.5f, 5f, 6f);
+		nameCursor_.gameObject.SetActive(false);
+		nameText_.enableAutoSizing = false;
+		nameText_.enableWordWrapping = false;
+		nameText_.overflowMode = TextOverflowModes.Overflow;
+		if (!(waypoint_ is BaseWaypointAutoHeading)) return;
+		StartText(ref altitudeText_, 0.7f, -2f);
+		StartText(ref speedText_, 2.75f, -2f);
+		StartBlockRow(ref altitudeBlocks_, "AltitudeBlock");
+		StartBlockRow(ref speedBlocks_, "SpeedBlock");
+		waypointAltitude_ = GetComponent<WaypointAltitude>();
+		waypointSpeed_ = GetComponent<WaypointSpeed>();
 	}
 
 	private void Update()
 	{
-		if (waypoint_ == null)
-		{
-			Object.Destroy(base.gameObject);
-			return;
-		}
-		if (altitudeText_ == null || speedText_ == null || nameText_ == null)
-		{
-			return;
-		}
-		bool visible = Plugin.showText_ && !waypoint_.Invisible;
-		bool showFlightData = visible && waypoint_ is BaseWaypointAutoHeading && waypointAltitude_ != null && waypointSpeed_ != null;
+		if (waypointNameInput_ == null || nameText_ == null) return;
+		bool visible = waypointNameInput_.Visible;
+		bool showFlightData = visible && Plugin.showText_ && waypointAltitude_ != null && waypointSpeed_ != null;
+		visible &= Plugin.showText_ || waypointNameInput_.active;
 		AltitudeLevel altitude = showFlightData ? waypointAltitude_.altitude_ : default(AltitudeLevel);
 		SpeedLevel speed = showFlightData ? waypointSpeed_.speed_ : default(SpeedLevel);
-		string nameValue = visible && waypointNameInput_ != null ? waypointNameInput_.text ?? string.Empty : string.Empty;
+		string nameValue = visible ? waypointNameInput_.text ?? string.Empty : string.Empty;
 		// 命名会话激活提示：旧版没有专属 UI，这里补充闪烁下划线光标。
 		// 未满五字时光标恒定占位；满五字改为叠加在第五字下方，闪烁不改变宽度。
-		bool namingActive = visible && waypointNameInput_ != null && waypointNameInput_.active;
+		bool namingActive = visible && waypointNameInput_.active;
 		bool namingBlink = namingActive && Animation.Blink();
 		if (textCacheInitialized_ && (!showFlightData || lastLayoutRevision_ == ModLocalization.Revision) && lastLocaleRevision_ == ModLocalization.Revision && visible == lastVisible_ && showFlightData == lastFlightDataVisible_ && (!showFlightData || (altitude == lastAltitude_ && speed == lastSpeed_)) && namingActive == lastNamingActive_ && namingBlink == lastNamingBlink_ && string.Equals(nameValue, lastNameValue_, System.StringComparison.Ordinal))
 		{

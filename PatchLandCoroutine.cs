@@ -10,10 +10,13 @@ namespace MiniRealisticAirways;
 public class PatchLandCoroutine
 {
 	private static readonly System.Reflection.FieldInfo LandingCoroutineField = AccessTools.Field(typeof(Aircraft), "landCoroutine");
+	internal const float GoAroundWarningDuration = 2f;
+	internal static bool ApplyingGoAroundRoute { get; private set; }
 
-	internal static void GoAround(Aircraft aircraft, bool stopLandingCoroutine = false)
+	internal static void GoAround(Aircraft aircraft, bool stopLandingCoroutine = false, GoAroundReason reason = GoAroundReason.None)
 	{
 		if (aircraft == null || aircraft.state != Aircraft.State.Landing) return;
+		ApproachConflictProtection.Remove(aircraft);
 		if (stopLandingCoroutine)
 		{
 			StopLandingCoroutine(aircraft);
@@ -24,20 +27,30 @@ public class PatchLandCoroutine
 		aircraft.state = Aircraft.State.GoingAround;
 		if (aircraft.GoAroundWarner != null)
 		{
-			aircraft.GoAroundWarner.SetActive(true);
-			Sequence sequence = DOTween.Sequence();
-			sequence.Append(aircraft.GoAroundWarner.transform.DOScale(2f, 1f));
-			sequence.Append(aircraft.GoAroundWarner.transform.DOScale(2f, 1f).OnComplete(delegate
+			var warning = aircraft.GoAroundWarner;
+			warning.SetActive(true);
+			// An aircraft can disappear during the hold. Link the sequence to
+			// its owner instead of starting a second tween on a dead Transform.
+			Sequence sequence = DOTween.Sequence().SetLink(warning);
+			sequence.Append(warning.transform.DOScale(2f, 1f));
+			sequence.AppendInterval(GoAroundWarningDuration - 1f);
+			sequence.OnComplete(delegate
 			{
-				if (aircraft != null && aircraft.GoAroundWarner != null) aircraft.GoAroundWarner.SetActive(false);
-			}));
+				if (warning != null) warning.SetActive(false);
+			});
 			sequence.Play();
 		}
+		GoAroundNotice.Show(aircraft, reason);
 		// 与原版复飞一致，重新接入跑道离场航点并计入统计。
 		if (aircraft.LandingRunway != null)
 		{
 			PlaceableWaypoint waypoint = aircraft.LandingRunway.GetTakeOffWaypointByLandingStartPoint(aircraft.landingStartPoint);
-			if (waypoint != null) aircraft.SetVectorTo(waypoint);
+			if (waypoint != null)
+			{
+				ApplyingGoAroundRoute = true;
+				try { aircraft.SetVectorTo(waypoint); }
+				finally { ApplyingGoAroundRoute = false; }
+			}
 		}
 		aircraft.statistics?.AddGoAround();
 		// SetVectorTo 会写入 Normal，最后恢复轻型机可用的复飞速度。
@@ -72,17 +85,18 @@ public class PatchLandCoroutine
 		if (RunwayClose.IsRunwayClosed(aircraft.LandingRunway))
 		{
 			Plugin.Log?.LogInfo("Going around due to runway closed event.");
-			GoAround(aircraft);
+			GoAround(aircraft, reason: GoAroundReason.RunwayClosed);
 			return false;
 		}
+		if (!ApproachConflictProtection.Apply(aircraft)) return false;
 		if (AircraftState.GetAircraftStates(aircraft, out var _, out var _, out var type)
-			&& Plugin.windsock_ != null && !type.windChecked_)
+			&& !Settings.DISABLE_WIND && Plugin.windsock_ != null && !type.windChecked_)
 		{
 			type.windChecked_ = true;
 			if (!Plugin.windsock_.CanLand(aircraft.heading, type.weight_))
 			{
 				Plugin.Log?.LogInfo("Going around due to wind with heading: " + aircraft.heading);
-				GoAround(aircraft);
+				GoAround(aircraft, reason: GoAroundReason.Wind);
 				return false;
 			}
 		}
@@ -91,11 +105,12 @@ public class PatchLandCoroutine
 
 	internal static bool AllowTouchdown(Aircraft aircraft)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (aircraft == null || aircraft.state != Aircraft.State.Landing) return false;
 		if (AircraftState.GetAircraftStates(aircraft, out var altitude, out var speed, out var type)
 			&& (!altitude.CanTouchDown() || !speed.CanTouchDown(type.weight_)))
 		{
-			GoAround(aircraft);
+			GoAround(aircraft, reason: !altitude.CanTouchDown() ? GoAroundReason.Altitude : GoAroundReason.Speed);
 			return false;
 		}
 		// 在原版移动完成、触地副作用发生前兜底，包含一步跨过 0.2 / 0.1 的情况。
@@ -113,9 +128,10 @@ public class PatchLandCoroutine
 		if (AircraftState.GetAircraftStates(aircraft, out var altitude, out var speed, out var type)
 			&& (!altitude.CanLand() || !speed.CanLand(type.weight_)))
 		{
-			GoAround(aircraft);
+			GoAround(aircraft, reason: !altitude.CanLand() ? GoAroundReason.Altitude : GoAroundReason.Speed);
 			return false;
 		}
+		if (!ApproachConflictProtection.Apply(aircraft)) return false;
 		return ((Vector2)aircraft.transform.position - aircraft.landingStartPoint).sqrMagnitude >= 0.04f || CheckRunway(aircraft);
 	}
 
@@ -130,6 +146,11 @@ public class PatchLandCoroutine
 	[HarmonyPatch(typeof(Aircraft), "LandCoroutine")]
 	[HarmonyPostfix]
 	public static IEnumerator LandCoroutinePostfix(IEnumerator result, Aircraft __instance, float __state)
+	{
+		return FlightSession.Enabled ? CheckLanding(result, __instance, __state) : result;
+	}
+
+	private static IEnumerator CheckLanding(IEnumerator result, Aircraft __instance, float __state)
 	{
 		if (result == null) yield break;
 		try

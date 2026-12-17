@@ -14,6 +14,7 @@ internal class PatchPathBasedCollidePredictAirAir
 {
 	private static bool Prefix(Aircraft __instance, List<Vector3> PathA, Aircraft otherAircraft, ref bool __result)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (PathA == null || PathA.Count == 0 || otherAircraft == null)
 		{
 			return true;
@@ -23,11 +24,7 @@ internal class PatchPathBasedCollidePredictAirAir
 		{
 			return true;
 		}
-		if (!AltitudeConflict.MayConflict(aircraftAltitude, aircraftAltitude2))
-		{
-			__result = false;
-			return false;
-		}
-		return true;
+		__result = SafetyDirector.Conflict(__instance, otherAircraft, PathA);
+		return false;
 	}
 }

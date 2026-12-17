@@ -119,7 +119,7 @@ public class RunwayClose : Event
 			RunwayClosePhase phase = GetPhase(aircraft.state);
 			if (RunwayClosePolicy.ShouldGoAround(phase, aircraft.LandingRunway == runway))
 			{
-				PatchLandCoroutine.GoAround(aircraft, stopLandingCoroutine: true);
+				PatchLandCoroutine.GoAround(aircraft, stopLandingCoroutine: true, reason: GoAroundReason.RunwayClosed);
 				count++;
 			}
 		}

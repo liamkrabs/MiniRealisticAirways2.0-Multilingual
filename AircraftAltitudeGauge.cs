@@ -17,6 +17,28 @@ public class AircraftAltitudeGauge : Gauge
 		UpdateGaugeSpriteRenderers((int)(altitude - 1));
 	}
 
+	internal static bool ArrowVisible(int level, AltitudeLevel current, AltitudeLevel target, bool blink)
+	{
+		return level <= Mathf.Min((int)current, (int)target)
+			|| (level <= Mathf.Max((int)current, (int)target) && blink);
+	}
+
+	private void LateUpdate()
+	{
+		if (aircraft_ == null || !TryInitialize() || !AircraftState.GetAircraftState(aircraft_, out var state)) return;
+		var altitude = state.aircraftAltitude_;
+		if (altitude == null) return;
+		bool visible = !AircraftState.DisableStateOnTouchedDown(aircraft_) && (altitude.altitude_ >= AltitudeLevel.Low || altitude.IsDeparturePending);
+		bool blink = Mathf.Repeat(Time.unscaledTime, 0.8f) < 0.4f;
+		float scale = AircraftGaugeLayout.DepartureScale(aircraft_);
+		for (int i = 0; i < 3; i++)
+		{
+			AircraftGaugeLayout.Place(gameObjects_[i].transform, false, i, scale);
+			spriteRenderers_[i].enabled = visible && (altitude.IsDeparturePending
+				? i < (int)altitude.targetAltitude_ : ArrowVisible(i + 1, altitude.altitude_, altitude.targetAltitude_, blink));
+		}
+	}
+
 	private void Start()
 	{
 		if (aircraft_ != null)
@@ -34,8 +56,7 @@ public class AircraftAltitudeGauge : Gauge
 		for (int i = 0; i < 3; i++)
 		{
 			gameObjects_[i].transform.SetParent(aircraft_.transform);
-			gameObjects_[i].transform.localScale = new Vector3(1.5f, 1.5f, 1f);
-			gameObjects_[i].transform.localPosition = new Vector3(-2.8f, -1.5f + (float)i * 0.5f, -9f);
+			AircraftGaugeLayout.Place(gameObjects_[i].transform, false, i, AircraftGaugeLayout.DepartureScale(aircraft_));
 		}
 		AircraftVisualSortingController sorting = AircraftVisualSortingController.GetOrCreate(aircraft_);
 		if (sorting != null)

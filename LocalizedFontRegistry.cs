@@ -9,7 +9,7 @@ namespace MiniRealisticAirways;
 /// <summary>
 /// Resolves the game's localized TMP assets for Mod-owned text and repairs a
 /// missing glyph in the same official font face when the serialized atlas is
-/// incomplete. No fallback asset or mixed-font rich-text span is installed.
+/// incomplete. Arabic runtime fonts can use the game’s own Latin face for key names.
 /// </summary>
 internal static class LocalizedFontRegistry
 {
@@ -135,6 +135,11 @@ internal static class LocalizedFontRegistry
 			return null;
 		}
 
+		if (SharedHost.ApplyFace?.Invoke(label, visibleText, bold) == true)
+		{
+			label.fontStyle = FontStyles.Normal;
+			return label.font;
+		}
 		TMP_FontAsset font = GetHudFont(bold);
 		string text = visibleText ?? string.Empty;
 		LocaleFontProfile profile = GetProfile();
@@ -195,6 +200,7 @@ internal static class LocalizedFontRegistry
 		string text = visibleText ?? string.Empty;
 		LocaleFontProfile profile = GetProfile();
 		bool boldRole = IsBoldRole(role);
+		if (SharedHost.ApplyFace?.Invoke(label, text, boldRole) == true) return;
 		string expectedName = boldRole ? profile.BoldName : profile.RegularName;
 		string sourceName = boldRole ? profile.SourceBoldName : profile.SourceRegularName;
 
@@ -226,9 +232,23 @@ internal static class LocalizedFontRegistry
 		Audit(label.font, text, RoleContext(role));
 	}
 
+	// Physical keyboard names are Latin UI tokens in every locale, not translated prose.
+	internal static void ApplyKeycap(TMP_Text label, string value)
+	{
+		if (SharedHost.ApplyFace?.Invoke(label, value, true) == true) return;
+		var font = ResolveLoadedFont("Helvetica-Bold SDF", value, null);
+		if (font == null || !Supports(font, value)) font = GetOrCreateRuntimeFont("Helvetica-Bold", "Helvetica-Bold SDF", value, font);
+		if (font == null) return;
+		label.font = font;
+		label.fontSharedMaterial = font.material;
+		label.fontStyle = FontStyles.Normal;
+		label.isRightToLeftText = false;
+		label.ForceMeshUpdate(false, true);
+	}
+
 	private static bool IsBoldRole(ChineseTypography.StockTextRole role)
 	{
-		if (role == ChineseTypography.StockTextRole.QrhButton || role == ChineseTypography.StockTextRole.ModalTitle || role == ChineseTypography.StockTextRole.ModalButton || role == ChineseTypography.StockTextRole.SettingsLabel)
+		if (role == ChineseTypography.StockTextRole.ManualButton || role == ChineseTypography.StockTextRole.ModalTitle || role == ChineseTypography.StockTextRole.ModalButton || role == ChineseTypography.StockTextRole.SettingsLabel)
 		{
 			return true;
 		}
@@ -243,8 +263,8 @@ internal static class LocalizedFontRegistry
 	{
 		switch (role)
 		{
-			case ChineseTypography.StockTextRole.QrhButton:
-				return "QRH button";
+			case ChineseTypography.StockTextRole.ManualButton:
+				return "manual topic";
 			case ChineseTypography.StockTextRole.ModalTitle:
 				return "tutorial modal title";
 			case ChineseTypography.StockTextRole.ModalHeading:
@@ -274,7 +294,7 @@ internal static class LocalizedFontRegistry
 
 		try
 		{
-			if (font.HasCharacters(visibleText, out uint[] missing, searchFallbacks: false, tryAddCharacter: false))
+			if (font.HasCharacters(visibleText, out uint[] missing, searchFallbacks: HasLatinFallback(font), tryAddCharacter: false))
 			{
 				return true;
 			}
@@ -287,6 +307,12 @@ internal static class LocalizedFontRegistry
 		return false;
 	}
 
+	// The fallback is installed only on our own Arabic runtime assets. A broad
+	// TMP fallback audit would hide real missing primary glyphs in other locales.
+	private static bool HasLatinFallback(TMP_FontAsset font) =>
+		font.name.StartsWith("MiniRealisticAirways.NotoSansArabic", StringComparison.Ordinal)
+		&& font.fallbackFontAssetTable != null && font.fallbackFontAssetTable.Count != 0;
+
 	private static bool Supports(TMP_FontAsset font, string visibleText)
 	{
 		if (font == null || string.IsNullOrEmpty(visibleText))
@@ -296,7 +322,7 @@ internal static class LocalizedFontRegistry
 		try
 		{
 			PrepareFont(font);
-			return font.HasCharacters(visibleText, out _, searchFallbacks: false, tryAddCharacter: false);
+			return font.HasCharacters(visibleText, out _, searchFallbacks: HasLatinFallback(font), tryAddCharacter: false);
 		}
 		catch
 		{
@@ -378,6 +404,8 @@ internal static class LocalizedFontRegistry
 					// A null fallback table is also acceptable; do not block the
 					// primary same-face atlas if this Unity version rejects the set.
 				}
+				if (sourceName.IndexOf("Arabic", StringComparison.OrdinalIgnoreCase) >= 0)
+					PrepareArabicUnderline(runtime);
 				CopyMaterial(template, runtime);
 				PrepareFont(runtime);
 				RegisterFont(runtime);
@@ -410,11 +438,43 @@ internal static class LocalizedFontRegistry
 				WarnOnce("runtime-font-add-error-" + runtime.name, "Could not add glyphs to same-face runtime atlas " + runtime.name + ": " + exception.GetBaseException().Message);
 			}
 		}
-		if (!supported)
+		if (sourceName.IndexOf("Arabic", StringComparison.OrdinalIgnoreCase) >= 0 && (!supported || !HasLatinFallback(runtime)))
 		{
-			Audit(runtime, visibleText, "same-face runtime atlas");
+			// Arabic presentation forms belong to Noto. Request only Latin key
+			// names and punctuation from Helvetica, including TMP's underline glyph.
+			var latin = new System.Text.StringBuilder("_");
+			if (visibleText != null)
+				foreach (char c in visibleText)
+					if (c >= ' ' && c <= '\u024f') latin.Append(c);
+			string latinText = latin.ToString();
+			string latinSource = sourceName.IndexOf("Bold", StringComparison.OrdinalIgnoreCase) >= 0 ? "Helvetica-Bold" : "Helvetica";
+			string latinExpected = latinSource + " SDF";
+			TMP_FontAsset latinFont = ResolveLoadedFont(latinExpected, latinText, null);
+			if (latinFont == null || !Supports(latinFont, latinText))
+				latinFont = GetOrCreateRuntimeFont(latinSource, latinExpected, latinText, latinFont);
+			if (latinFont != null && runtime.fallbackFontAssetTable != null && !runtime.fallbackFontAssetTable.Contains(latinFont))
+			{
+				runtime.fallbackFontAssetTable.Add(latinFont);
+				RegisterFont(latinFont);
+			}
 		}
+		if (!supported) Audit(runtime, visibleText, "runtime font");
 		return runtime;
+	}
+
+	// This TMP build requests U+005F directly in the primary atlas even for
+	// labels without underline markup. Arabic fonts without an underscore can
+	// use their own horizontal tatweel stroke. Never mutate the game's assets.
+	private static void PrepareArabicUnderline(TMP_FontAsset runtime)
+	{
+		if (runtime.HasCharacter('_', false, true)) return;
+		const char connector = '\u0640';
+		if (!runtime.HasCharacter(connector, false, true)
+			|| !runtime.characterLookupTable.TryGetValue(connector, out var source)
+			|| source.glyph == null) return;
+		var stroke = new TMP_Character('_', runtime, source.glyph);
+		runtime.characterTable.Add(stroke);
+		runtime.characterLookupTable['_'] = stroke;
 	}
 
 	private static void CopyMaterial(TMP_FontAsset template, TMP_FontAsset runtime)

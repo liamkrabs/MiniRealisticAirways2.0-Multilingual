@@ -17,6 +17,13 @@ public static class Settings
 
 	public static bool DISABLE_TCAS;
 
+	private static ConfigEntry<bool> otherModes_;
+	internal static bool EnabledInOtherModes => otherModes_?.Value == true;
+	internal static void SetEnabledInOtherModes(bool enabled)
+	{
+		if (otherModes_ != null) otherModes_.Value = enabled;
+	}
+
 	private static ConfigEntry<bool> windEnabled_;
 	private static ConfigEntry<bool> eventsEnabled_;
 	private static ConfigEntry<bool> tcasEnabled_;
@@ -24,6 +31,9 @@ public static class Settings
 	internal static void Initialize(ConfigFile config)
 	{
 		config.SaveOnConfigSet = true;
+		FlightBindings.Initialize(config);
+		otherModes_ = config.Bind("Gameplay", "EnableInOtherModes", false,
+			"Enable realistic gameplay on other mode cards. Applies to the next new flight.");
 		windEnabled_ = config.Bind("Gameplay", "EnableWind", true, "Enable wind. Saved when changed in Options.");
 		eventsEnabled_ = config.Bind("Gameplay", "EnableEvents", true, "Enable special events. Saved when changed in Options.");
 		tcasEnabled_ = config.Bind("Gameplay", "EnableTCAS", true, "Enable TCAS and GPWS. Saved when changed in Options.");
@@ -51,6 +61,8 @@ public static class Settings
 	private static GameObject setupRoot_;
 
 	private static bool localeSubscribed_;
+
+	private static bool hosted_;
 
 	private static TMP_Text fontSource_;
 
@@ -150,6 +162,7 @@ public static class Settings
 		GameObject root = subtitlesButton.transform.parent.gameObject;
 		if (setupRoot_ == null || setupRoot_ != root)
 		{
+			StopDeferredRefresh();
 			setupRoot_ = root;
 			windToggle = null;
 			eventToggle = null;
@@ -164,6 +177,13 @@ public static class Settings
 		}
 		On = on;
 		Off = off;
+		hosted_ = ControlsOptionsPanel.TryEnsureHosted(subtitlesButton);
+		if (hosted_)
+		{
+			StopDeferredRefresh();
+			SubscribeLocaleChanges();
+			return true;
+		}
 		ReacquireClones();
 		if (windToggle == null || windText == null)
 		{
@@ -191,6 +211,7 @@ public static class Settings
 			setupLoggedRoot_ = setupRoot_;
 			Plugin.LogDebug("MiniRealisticAirways settings controls initialized and locale-bound.");
 		}
+		if (ready) ControlsOptionsPanel.EnsureStandalone(subtitlesButton, colorAccessibilityText);
 		return ready;
 	}
 
@@ -235,6 +256,11 @@ public static class Settings
 	/// <summary>Refreshes all cloned settings labels after a locale change.</summary>
 	public static void RefreshLocalizedTexts()
 	{
+		if (hosted_)
+		{
+			BaseModOptionsBridge.RequestRefresh();
+			return;
+		}
 		SetLocalizedText(windText, "settings.wind");
 		SetLocalizedText(eventText, "settings.events");
 		SetLocalizedText(tcasText, "settings.tcas");
@@ -253,13 +279,18 @@ public static class Settings
 	private static void OnLocaleChanged(string localeCode)
 	{
 		RefreshLocalizedTexts();
-		ScheduleDeferredRefresh();
+		if (!hosted_) ScheduleDeferredRefresh();
 	}
 
 	private static void ScheduleDeferredRefresh()
 	{
 		refreshGeneration_++;
-		if (deferredRefresh_ != null || windText == null)
+		if (hosted_ || windText == null || !windText.isActiveAndEnabled)
+		{
+			StopDeferredRefresh();
+			return;
+		}
+		if (deferredRefresh_ != null)
 		{
 			return;
 		}
@@ -282,7 +313,7 @@ public static class Settings
 			int generation = refreshGeneration_;
 			yield return null;
 			yield return new WaitForEndOfFrame();
-			if (windText == null)
+			if (hosted_ || windText == null || !windText.isActiveAndEnabled)
 			{
 				break;
 			}
@@ -343,6 +374,7 @@ public static class Settings
 		{
 			return;
 		}
+		if (label.GetComponentInParent<ControlsOptionsPanel>() != null) return;
 		SettingsCloneMarker marker = label.GetComponent<SettingsCloneMarker>();
 		if (marker == null)
 		{
@@ -405,12 +437,14 @@ public static class Settings
 		// OptionsManager and its menu children are persistent across map loads.
 		// Keep their references and locale subscription alive; only clear them if
 		// Unity has actually destroyed the root.
+		StopDeferredRefresh();
+		if (setupRoot_ != null && hosted_) return;
+		hosted_ = false;
 		if (setupRoot_ != null)
 		{
 			ReacquireClones();
 			if (setupRoot_ != null && (windToggle != null || eventToggle != null || tcasToggle != null || windText != null || eventText != null || tcasText != null))
 			{
-				StopDeferredRefresh();
 				SubscribeLocaleChanges();
 				refreshGeneration_++;
 				return;
@@ -431,23 +465,23 @@ public static class Settings
 		setupLoggedRoot_ = null;
 		fontSource_ = null;
 		refreshGeneration_++;
-		StopDeferredRefresh();
 	}
 
 	internal static bool IsSetupFor(Button subtitlesButton)
 	{
-		ReacquireClones();
+		if (!hosted_) ReacquireClones();
 		return subtitlesButton != null && subtitlesButton.transform != null &&
 			setupRoot_ != null && subtitlesButton.transform.parent != null &&
 			subtitlesButton.transform.parent.gameObject == setupRoot_ &&
-			windToggle != null && eventToggle != null && tcasToggle != null &&
-			windText != null && eventText != null && tcasText != null;
+			(hosted_ || (windToggle != null && eventToggle != null && tcasToggle != null &&
+			windText != null && eventText != null && tcasText != null));
 	}
 
 	public static void OnWindButtonClick()
 	{
 		DISABLE_WIND = !DISABLE_WIND;
 		if (windEnabled_ != null) windEnabled_.Value = !DISABLE_WIND;
+		if (Plugin.windsock_ != null) Plugin.windsock_.ApplySetting();
 		OnToggle(ref windToggle, !DISABLE_WIND);
 		Plugin.Log?.LogInfo("Disable wind: " + DISABLE_WIND);
 	}
@@ -456,6 +490,7 @@ public static class Settings
 	{
 		DISABLE_EVENTS = !DISABLE_EVENTS;
 		if (eventsEnabled_ != null) eventsEnabled_.Value = !DISABLE_EVENTS;
+		EventManager.ApplySetting();
 		OnToggle(ref eventToggle, !DISABLE_EVENTS);
 		Plugin.Log?.LogInfo("Disable events: " + DISABLE_EVENTS);
 	}
@@ -481,9 +516,10 @@ public static class Settings
 			return;
 		}
 		StockLocalizationUtility.Detach(toggle.gameObject);
+		foreach (var trigger in toggle.GetComponents<UnityEngine.EventSystems.EventTrigger>()) trigger.triggers.Clear();
 		SettingsCloneMarker.Attach(toggle.gameObject, role);
 		toggle.transform.localPosition = new Vector3(x, y, 0f);
-		toggle.onClick.RemoveAllListeners();
+		toggle.onClick = new Button.ButtonClickedEvent();
 		toggle.onClick.AddListener(action);
 		Image image = toggle.GetComponent<Image>();
 		if (image != null)
@@ -499,12 +535,21 @@ public static class Settings
 			toggleText = null;
 			return;
 		}
-		toggleText = UnityEngine.Object.Instantiate(___ColorAccessibilityText.gameObject, ___ColorAccessibilityText.transform.parent).GetComponent<TMP_Text>();
-		if (toggleText == null)
-		{
-			return;
-		}
-		StockLocalizationUtility.Detach(toggleText.gameObject);
+		// Copy typography, not the stock locale scripts. A clone can receive
+		// the next font one frame before our previous text is replaced.
+		var source = ___ColorAccessibilityText;
+		var rect = new GameObject("MRA " + role, typeof(RectTransform)).GetComponent<RectTransform>();
+		rect.SetParent(source.transform.parent, false);
+		rect.anchorMin = source.rectTransform.anchorMin;
+		rect.anchorMax = source.rectTransform.anchorMax;
+		rect.pivot = source.rectTransform.pivot;
+		rect.sizeDelta = source.rectTransform.sizeDelta;
+		rect.localScale = source.rectTransform.localScale;
+		toggleText = rect.gameObject.AddComponent<TextMeshProUGUI>();
+		toggleText.font = source.font;
+		toggleText.fontSharedMaterial = source.fontSharedMaterial;
+		toggleText.color = source.color;
+		toggleText.raycastTarget = false;
 		SettingsCloneMarker.Attach(toggleText.gameObject, role);
 		if (fontSource_ == null)
 		{

@@ -3,10 +3,12 @@ using UnityEngine.UI;
 
 namespace MiniRealisticAirways;
 
-// 使用 SVG 四边轮廓生成透明背景纹理，兼容按矩形绘制的游戏 UI。
+// 圆环与箭头共用透明纹理，旋转时保持同一圆心。
 internal sealed class WindArrowVisual : MonoBehaviour
 {
+	internal const float Frame = 90f;
 	private Sprite sprite_;
+	internal bool IsCompass => sprite_ != null && image_ != null && image_.sprite == sprite_;
 	private Texture2D texture_;
 	private Image image_;
 	private Sprite originalSprite_;
@@ -14,6 +16,8 @@ internal sealed class WindArrowVisual : MonoBehaviour
 	private Image.Type originalType_;
 	private bool originalMesh_;
 	private bool originalAspect_;
+	private Quaternion originalRotation_;
+	private Vector2 originalSize_, originalPosition_;
 
 	internal static void Apply(Image image)
 	{
@@ -32,31 +36,51 @@ internal sealed class WindArrowVisual : MonoBehaviour
 		originalType_ = image.type;
 		originalMesh_ = image.useSpriteMesh;
 		originalAspect_ = image.preserveAspect;
-		// SVG 的可见范围为 192 × 176；使用同样比例，尾部内凹 44 个单位。
-		texture_ = new Texture2D(WindArrowShape.Width, WindArrowShape.Height, TextureFormat.RGBA32, false);
-		texture_.name = "真实空管实心风向箭头";
+		originalRotation_ = image.rectTransform.localRotation;
+		originalSize_ = image.rectTransform.sizeDelta;
+		originalPosition_ = image.rectTransform.anchoredPosition;
+		// Keep the whole padded square. A tight mesh would clip the ring at the back of the arrow.
+		texture_ = new Texture2D(WindArrowShape.Width, WindArrowShape.Height, TextureFormat.RGBA32, true);
+		texture_.name = "真实空管风向圆标";
 		texture_.hideFlags = HideFlags.HideAndDontSave;
 		Color32[] pixels = new Color32[WindArrowShape.Width * WindArrowShape.Height];
 		for (int y = 0; y < WindArrowShape.Height; y++)
 		for (int x = 0; x < WindArrowShape.Width; x++)
 			pixels[y * WindArrowShape.Width + x] = new Color32(255, 255, 255, WindArrowShape.Coverage(x, y));
 		texture_.wrapMode = TextureWrapMode.Clamp;
-		texture_.filterMode = FilterMode.Bilinear;
+		texture_.filterMode = FilterMode.Trilinear;
 		texture_.SetPixels32(pixels);
-		texture_.Apply(false, true);
+		texture_.Apply(true, true);
 		sprite_ = Sprite.Create(texture_, new Rect(0, 0, WindArrowShape.Width, WindArrowShape.Height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
-		sprite_.name = "四边实心风向箭头";
+		sprite_.name = "风向圆标";
 		sprite_.hideFlags = HideFlags.HideAndDontSave;
-		// 原版 ESC_Button 使用 Arrow Left：保留左向初始边与原有旋转公式。
-		// Override API 接收 Sprite Rect 像素坐标；pivot 和 pixelsPerUnit 由 Unity 换算。
-		Vector2[] vertices = { new Vector2(0f, 88f), new Vector2(192f, 176f), new Vector2(148f, 88f), new Vector2(192f, 0f) };
-		sprite_.OverrideGeometry(vertices, new ushort[] { 0, 1, 2, 0, 2, 3 });
-		sprite_.OverridePhysicsShape(new System.Collections.Generic.List<Vector2[]> { vertices });
-		image.overrideSprite = null;
-		image.sprite = sprite_;
-		image.type = Image.Type.Simple;
-		image.useSpriteMesh = false;
-		image.preserveAspect = true;
+		SetWindEnabled(!Settings.DISABLE_WIND);
+	}
+
+	internal void SetWindEnabled(bool enabled)
+	{
+		if (image_ == null || sprite_ == null) return;
+		if (enabled)
+		{
+			image_.rectTransform.sizeDelta = Vector2.one * Frame;
+			image_.rectTransform.anchoredPosition = new Vector2(90f,-82f);
+			image_.overrideSprite = null;
+			image_.sprite = sprite_;
+			image_.type = Image.Type.Simple;
+			image_.useSpriteMesh = false;
+			image_.preserveAspect = true;
+		}
+		else if (image_.sprite == sprite_)
+		{
+			image_.sprite = originalSprite_;
+			image_.overrideSprite = originalOverrideSprite_;
+			image_.type = originalType_;
+			image_.useSpriteMesh = originalMesh_;
+			image_.preserveAspect = originalAspect_;
+			image_.rectTransform.localRotation = originalRotation_;
+			image_.rectTransform.sizeDelta = originalSize_;
+			image_.rectTransform.anchoredPosition = originalPosition_;
+		}
 	}
 
 	// windFromDegrees 使用游戏航向（北为零，顺时针）；尖头表示空气流去的方向。
@@ -87,14 +111,7 @@ internal sealed class WindArrowVisual : MonoBehaviour
 
 	private void OnDestroy()
 	{
-		if (image_ != null && image_.sprite == sprite_)
-		{
-			image_.sprite = originalSprite_;
-			image_.overrideSprite = originalOverrideSprite_;
-			image_.type = originalType_;
-			image_.useSpriteMesh = originalMesh_;
-			image_.preserveAspect = originalAspect_;
-		}
+		SetWindEnabled(false);
 		if (sprite_ != null) Object.Destroy(sprite_);
 		if (texture_ != null) Object.Destroy(texture_);
 	}

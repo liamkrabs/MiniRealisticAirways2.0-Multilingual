@@ -21,14 +21,10 @@ public class AircraftAltitude : Altitude
 
 	private const float TRANSITION_TIME = 5f;
 
-	private IEnumerator transitioningCoroutine_ = null;
-
-	private IEnumerator blinkCoroutine_ = null;
-
-	private bool isEmergencyTransitioning_ = false;
-
-	private int transitionRevision_;
-
+	private float stepElapsed_;
+	internal const float StepDuration = TRANSITION_TIME;
+	internal float StepElapsed => stepElapsed_;
+	internal bool ApproachCommand;
 	private Camera mainCamera_;
 
 	private bool flightStateInitialized_;
@@ -41,14 +37,7 @@ public class AircraftAltitude : Altitude
 		tcasAction_ = TCASAction.Disabled;
 	}
 
-	public override string ToString()
-	{
-		if (altitude_ != targetAltitude_ && Animation.Blink())
-		{
-			return " ";
-		}
-		return Altitude.ToString(altitude_);
-	}
+	public override string ToString() => Altitude.ToString(altitude_);
 
 	public bool CanLand()
 	{
@@ -65,10 +54,8 @@ public class AircraftAltitude : Altitude
 	{
 		CancelAltitudeTransition();
 		if (enableAltitudeGaugeCoroutine_ != null) StopCoroutine(enableAltitudeGaugeCoroutine_);
-		transitioningCoroutine_ = null;
-		blinkCoroutine_ = null;
 		enableAltitudeGaugeCoroutine_ = null;
-		isEmergencyTransitioning_ = false;
+		ApproachCommand = false;
 		altitude_ = AltitudeLevel.Ground;
 		targetAltitude_ = AltitudeLevel.Ground;
 		tcasAction_ = TCASAction.Disabled;
@@ -100,79 +87,74 @@ public class AircraftAltitude : Altitude
 		&& altitude_ >= AltitudeLevel.Low && !aircraft_.OnTheGround
 		&& aircraft_.state != Aircraft.State.TakingOff;
 
-	public void AircraftClimb()
-	{
-		// Repeated upward input cannot stack on a pending climb, including a
-		// two-level waypoint command. Reverse input is based on actual altitude.
-		if (targetAltitude_ > altitude_) return;
-		SetTargetAltitude(altitude_ < AltitudeLevel.High ? altitude_ + 1 : altitude_);
-	}
+	internal bool IsDeparturePending => aircraft_ != null && aircraft_.direction == Aircraft.Direction.Outbound
+		&& (aircraft_.state == Aircraft.State.TakingOff || altitude_ == AltitudeLevel.Ground)
+		&& !AircraftState.DisableStateOnTouchedDown(aircraft_);
 
-	public void AircraftDescend()
+	public void AircraftClimb() => SetManualTarget((AltitudeLevel)Mathf.Min((int)AltitudeLevel.High, Mathf.Max(1, (int)targetAltitude_) + 1));
+	public void AircraftDescend() => SetManualTarget((AltitudeLevel)Mathf.Max(1, (int)targetAltitude_ - 1));
+
+	internal void SetManualTarget(AltitudeLevel target)
 	{
-		if (targetAltitude_ < altitude_) return;
-		SetTargetAltitude(altitude_ > AltitudeLevel.Low ? altitude_ - 1 : altitude_);
+		SafetyDirector.ManualOverride(aircraft_);
+		if (IsDeparturePending) TakeoffOrders.Get(aircraft_);
+		SetTargetAltitude(target);
 	}
 
 	internal bool SetTargetAltitude(AltitudeLevel target)
 	{
-		if (!CanReceiveAltitudeCommand || isEmergencyTransitioning_) return false;
-		return ReplaceAltitudeCommand(target, emergency: false);
+		if (aircraft_ == null || altitudeDisabled_ || (!CanReceiveAltitudeCommand && !IsDeparturePending)) return false;
+		ApproachCommand = false;
+		return ReplaceAltitudeCommand(target, false);
 	}
 
-	public void EmergencyClimb(bool priority = false)
-	{
-		EmergencySetTargetAltitude(altitude_ < AltitudeLevel.High ? altitude_ + 1 : altitude_, priority);
-	}
-
-	public void EmergencyDescend()
-	{
-		EmergencySetTargetAltitude(altitude_ > AltitudeLevel.Low ? altitude_ - 1 : altitude_);
-	}
+	public void EmergencyClimb(bool priority = false) => EmergencySetTargetAltitude((AltitudeLevel)Mathf.Min(3, (int)altitude_ + 1), priority);
+	public void EmergencyDescend() => EmergencySetTargetAltitude((AltitudeLevel)Mathf.Max(1, (int)altitude_ - 1));
 
 	internal void EmergencySetTargetAltitude(AltitudeLevel target, bool priority = false)
 	{
 		if (Settings.DISABLE_TCAS || !CanReceiveAltitudeCommand || tcasAction_ == TCASAction.Disabled) return;
-		if (isEmergencyTransitioning_ && !priority) return;
-		ReplaceAltitudeCommand(target, emergency: true);
+		ReplaceAltitudeCommand(target, true);
 	}
 
 	private bool ReplaceAltitudeCommand(AltitudeLevel target, bool emergency)
 	{
 		if (target < AltitudeLevel.Low || target > AltitudeLevel.High) return false;
-		if (target == targetAltitude_ && (transitioningCoroutine_ != null || target == altitude_))
-		{
-			// Safety may take ownership of an existing command without restarting
-			// its timer. Repeated identical commands never postpone completion.
-			if (emergency && target != altitude_) SetEmergencyAction(target);
-			return true;
-		}
-		CancelAltitudeTransition();
+		int previousDirection = System.Math.Sign((int)targetAltitude_ - (int)altitude_);
+		int nextDirection = System.Math.Sign((int)target - (int)altitude_);
+		if (previousDirection != nextDirection || nextDirection == 0) stepElapsed_ = 0;
 		targetAltitude_ = target;
-		if (target != altitude_)
-		{
-			if (emergency) SetEmergencyAction(target);
-			AltitudeTransition();
-		}
+		if (tcasAction_ != TCASAction.Disabled)
+			tcasAction_ = emergency && nextDirection != 0 ? (nextDirection > 0 ? TCASAction.Climb : TCASAction.Descend) : TCASAction.None;
 		return true;
-	}
-
-	private void SetEmergencyAction(AltitudeLevel target)
-	{
-		isEmergencyTransitioning_ = true;
-		tcasAction_ = target > altitude_ ? TCASAction.Climb : TCASAction.Descend;
 	}
 
 	private void CancelAltitudeTransition()
 	{
-		transitionRevision_++;
-		if (transitioningCoroutine_ != null) StopCoroutine(transitioningCoroutine_);
-		if (blinkCoroutine_ != null) StopCoroutine(blinkCoroutine_);
-		transitioningCoroutine_ = null;
-		blinkCoroutine_ = null;
-		isEmergencyTransitioning_ = false;
+		stepElapsed_ = 0;
 		if (tcasAction_ != TCASAction.Disabled) tcasAction_ = TCASAction.None;
-		if (altitudeGauge_ != null && altitudeGauge_.Ready()) altitudeGauge_.UpdateGauge(altitude_);
+	}
+
+	// One clock, shared by all command sources. Displays and safety prediction read this state.
+	internal void AdvanceAltitude(float delta)
+	{
+		if (!CanReceiveAltitudeCommand || altitude_ == targetAltitude_) return;
+		stepElapsed_ += Mathf.Max(0, delta);
+		while (stepElapsed_ >= TRANSITION_TIME && altitude_ != targetAltitude_)
+		{
+			stepElapsed_ -= TRANSITION_TIME;
+			altitude_ += targetAltitude_ > altitude_ ? 1 : -1;
+		}
+		if (altitude_ == targetAltitude_) CancelAltitudeTransition();
+	}
+
+	internal AltitudeLevel PredictAltitude(float seconds, AltitudeLevel? candidate = null)
+	{
+		AltitudeLevel target = candidate ?? targetAltitude_;
+		int direction = System.Math.Sign((int)target - (int)altitude_);
+		float progress = !candidate.HasValue || direction == System.Math.Sign((int)targetAltitude_ - (int)altitude_) ? stepElapsed_ : 0;
+		int steps = Mathf.FloorToInt((Mathf.Max(0, seconds) + progress) / TRANSITION_TIME);
+		return (AltitudeLevel)((int)altitude_ + direction * Mathf.Min(steps, System.Math.Abs((int)target - (int)altitude_)));
 	}
 
 	public bool IsLanding()
@@ -195,14 +177,14 @@ public class AircraftAltitude : Altitude
 		altitudeGauge_.aircraft_ = aircraft_;
 		if (flightStateInitialized_)
 		{
-			if (altitude_ != targetAltitude_) AltitudeTransition();
+			
 			return;
 		}
 		flightStateInitialized_ = true;
 		if (aircraft_.direction == Aircraft.Direction.Outbound)
 		{
 			altitude_ = AltitudeLevel.Ground;
-			targetAltitude_ = AltitudeLevel.Low;
+			if (targetAltitude_ < AltitudeLevel.Low) targetAltitude_ = AltitudeLevel.Low;
 		}
 		if (aircraft_.direction == Aircraft.Direction.Inbound)
 		{
@@ -227,17 +209,8 @@ public class AircraftAltitude : Altitude
 			return;
 		}
 		TakeoffTouchdownArrivalProcess();
+		AdvanceAltitude(Time.deltaTime);
 	}
-
-	private void AltitudeTransition()
-	{
-		if (transitioningCoroutine_ == null)
-		{
-			transitioningCoroutine_ = AltitudeTransitionCoroutine(targetAltitude_);
-			StartCoroutine(transitioningCoroutine_);
-		}
-	}
-
 
 	private void TakeoffTouchdownArrivalProcess()
 	{
@@ -245,7 +218,10 @@ public class AircraftAltitude : Altitude
 		{
 			CancelAltitudeTransition();
 			altitude_ = AltitudeLevel.Low;
-			targetAltitude_ = AltitudeLevel.Low;
+			if (targetAltitude_ < AltitudeLevel.Low) targetAltitude_ = AltitudeLevel.Low;
+			bool hasPresetRoute = aircraft_.GetComponent<TakeoffOrders>()?.HasRoute == true;
+			TakeoffOrders.Apply(aircraft_);
+			if (!hasPresetRoute) aircraft_.ShowFlyingPath();
 			if (enableAltitudeGaugeCoroutine_ == null)
 			{
 				enableAltitudeGaugeCoroutine_ = EnableAltitudeGauge(altitude_);
@@ -268,76 +244,9 @@ public class AircraftAltitude : Altitude
 		}
 	}
 
-	private IEnumerator AltitudeTransitionCoroutine(AltitudeLevel targetAltitude)
-	{
-		int revision = transitionRevision_;
-		// 仪表只是显示层；即使缺失或初始化失败，高度和避撞仍按时推进。
-		while (aircraft_ != null)
-		{
-			// Preserve gradual safety climbs/descents: one level per interval.
-			// An ordinary absolute waypoint clearance may cross two levels in one.
-			AltitudeLevel stepTarget = isEmergencyTransitioning_ && altitude_ != targetAltitude
-				? (altitude_ < targetAltitude ? altitude_ + 1 : altitude_ - 1)
-				: targetAltitude;
-			blinkCoroutine_ = altitudeGauge_ != null && altitudeGauge_.TryInitialize()
-				? altitudeGauge_.GetTransitioningCoroutine(altitude_, stepTarget)
-				: null;
-			if (blinkCoroutine_ != null)
-			{
-				StartCoroutine(blinkCoroutine_);
-			}
-			yield return new WaitForSeconds(TRANSITION_TIME);
-			if (revision != transitionRevision_) yield break;
-			if (aircraft_ == null)
-			{
-				transitioningCoroutine_ = null;
-				isEmergencyTransitioning_ = false;
-				yield break;
-			}
-			// 同帧内触地可早于 Update：过期的下降/TCAS协程不得恢复空中高度。
-			if (AircraftState.DisableStateOnTouchedDown(aircraft_))
-			{
-				CompleteTouchdown();
-				yield break;
-			}
-			altitude_ = stepTarget;
-			if (altitude_ == targetAltitude_ && tcasAction_ != TCASAction.Disabled)
-			{
-				tcasAction_ = TCASAction.None;
-			}
-			if (blinkCoroutine_ != null)
-			{
-				StopCoroutine(blinkCoroutine_);
-				blinkCoroutine_ = null;
-			}
-			if (altitudeGauge_ != null && altitudeGauge_.Ready())
-			{
-				altitudeGauge_.UpdateGauge(altitude_);
-			}
-			if (altitude_ == targetAltitude_)
-			{
-				transitioningCoroutine_ = null;
-				isEmergencyTransitioning_ = false;
-				yield break;
-			}
-			targetAltitude = targetAltitude_;
-		}
-		transitioningCoroutine_ = null;
-		isEmergencyTransitioning_ = false;
-	}
-
 	private void OnDestroy()
 	{
-		if (transitioningCoroutine_ != null)
-		{
-			StopCoroutine(transitioningCoroutine_);
-		}
-		if (blinkCoroutine_ != null)
-		{
-			StopCoroutine(blinkCoroutine_);
-		}
-		transitioningCoroutine_ = null;
-		blinkCoroutine_ = null;
+		SafetyDirector.Remove(aircraft_);
 		altitudeGauge_ = null;
 		aircraft_ = null;
 	}

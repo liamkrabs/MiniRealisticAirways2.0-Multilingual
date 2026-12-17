@@ -76,27 +76,5 @@ public class OptionsManagerPatch
 	public static void OnSceneLoadedPostfix(ref Scene arg0, LoadSceneMode arg1, ref Button ___SubtitlesButton, ref TMP_Text ___ColorAccessibilityText, ref Sprite ___On, ref Sprite ___Off)
 	{
 		Settings.EnsureSetup(___SubtitlesButton, ___ColorAccessibilityText, ___On, ___Off);
-		if (Settings.windToggle == null || Settings.eventToggle == null || Settings.tcasToggle == null || Settings.windText == null || Settings.eventText == null || Settings.tcasText == null)
-		{
-			return;
-		}
-		if (arg0.name == "Menu")
-		{
-			Settings.windToggle.transform.parent.gameObject.SetActive(value: true);
-			Settings.eventToggle.transform.parent.gameObject.SetActive(value: true);
-			Settings.tcasToggle.transform.parent.gameObject.SetActive(value: true);
-			Settings.windText.transform.parent.gameObject.SetActive(value: true);
-			Settings.eventText.transform.parent.gameObject.SetActive(value: true);
-			Settings.tcasText.transform.parent.gameObject.SetActive(value: true);
-		}
-		else
-		{
-			Settings.windToggle.transform.parent.gameObject.SetActive(value: false);
-			Settings.eventToggle.transform.parent.gameObject.SetActive(value: false);
-			Settings.tcasToggle.transform.parent.gameObject.SetActive(value: false);
-			Settings.windText.transform.parent.gameObject.SetActive(value: false);
-			Settings.eventText.transform.parent.gameObject.SetActive(value: false);
-			Settings.tcasText.transform.parent.gameObject.SetActive(value: false);
-		}
 	}
 }

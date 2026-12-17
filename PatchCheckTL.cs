@@ -8,6 +8,7 @@ internal class PatchCheckTL
 {
 	private static bool Prefix(ref GUIAutoHider __instance)
 	{
+		if (!FlightSession.Enabled) return true;
 		return false;
 	}
 }

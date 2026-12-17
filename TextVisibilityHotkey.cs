@@ -8,7 +8,7 @@ internal sealed class TextVisibilityHotkey : MonoBehaviour
 {
 	private void Update()
 	{
-		if (Input.GetKeyDown(KeyCode.Tab))
+		if (!FlightBindings.Consumed && !WaypointNameInput.AnyActive && Input.GetKeyDown(KeyCode.Tab))
 		{
 			Plugin.showText_ = !Plugin.showText_;
 		}

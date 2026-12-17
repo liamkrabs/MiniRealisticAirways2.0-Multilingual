@@ -10,7 +10,8 @@ internal static class PatchWaypointArrival
 {
 	private static void Postfix(Aircraft __instance, PlaceableWaypoint __0)
 	{
-		if (!(__0 is BaseWaypointAutoHeading) || __instance == null
+		if (!FlightSession.Enabled) return;
+		if (__0 == null || __instance == null
 			|| __instance.state != Aircraft.State.HeadingAfterReachingWaypoint
 			|| !AircraftState.GetAircraftState(__instance, out var state)) return;
 		var altitude = state.aircraftAltitude_;
@@ -21,10 +22,11 @@ internal static class PatchWaypointArrival
 			// Auto-landing remains an absolute Low clearance, never a loop of
 			// relative descents. Safety can veto it without queuing stale orders.
 			if (__0.GetFieldValue<Runway>("_targetRunway") == null) return;
-			altitude.SetTargetAltitude(AltitudeLevel.Low);
+			LandingClearance.Issue(__instance);
 			return;
 		}
 
+		if (!(__0 is BaseWaypointAutoHeading)) return;
 		var waypointAltitude = __0.GetComponent<WaypointAltitude>();
 		if (waypointAltitude != null) altitude.SetTargetAltitude(waypointAltitude.altitude_);
 		var waypointSpeed = __0.GetComponent<WaypointSpeed>();

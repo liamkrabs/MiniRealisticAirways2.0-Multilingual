@@ -23,6 +23,8 @@ public class EventManager : MonoBehaviour
 	private List<Event> events_;
 
 	private int index_ = 0;
+	private Coroutine scheduler_;
+	private bool waitingForRestore_;
 
 	private const float EVENT_BASE_TIME = 1800f;
 
@@ -36,26 +38,29 @@ public class EventManager : MonoBehaviour
 	{
 		WaitForSeconds retryDelay = new WaitForSeconds(EVENT_RETRIGGER_INTERVAL);
 		WaitForSeconds restoreDelay = new WaitForSeconds(EVENT_RESTORE_TIME);
-		while (events_ != null && events_.Count > 0)
+		while (!Settings.DISABLE_EVENTS && events_ != null && events_.Count > 0)
 		{
 			yield return new WaitForSeconds(EVENT_BASE_TIME + (2f * UnityEngine.Random.value - 1f) * EVENT_RANDOM_TIME_OFFSET_LIMIT);
 			// 不适用事件最多等待 MAX_TRIGGER_ATTEMPTS 秒，再尝试下一种；本轮最多触发一个特情。
-			for (int skipped = 0; events_ != null && skipped < events_.Count; skipped++)
+			for (int skipped = 0; !Settings.DISABLE_EVENTS && events_ != null && skipped < events_.Count; skipped++)
 			{
 				Event currentEvent = events_[GetIndex(index_)];
 				bool triggered = false;
-				for (int attempt = 0; currentEvent != null && attempt < MAX_TRIGGER_ATTEMPTS; attempt++)
+				for (int attempt = 0; !Settings.DISABLE_EVENTS && currentEvent != null && attempt < MAX_TRIGGER_ATTEMPTS; attempt++)
 				{
 					if (currentEvent.Trigger()) { triggered = true; break; }
 					yield return retryDelay;
 				}
 				index_ = GetIndex(index_ + 1);
 				if (!triggered) continue;
+				waitingForRestore_ = true;
 				yield return restoreDelay;
+				waitingForRestore_ = false;
 				if (currentEvent != null) currentEvent.Restore();
 				break;
 			}
 		}
+		scheduler_ = null;
 	}
 
 	private void Start()
@@ -67,10 +72,34 @@ public class EventManager : MonoBehaviour
 		b747Sprite_ = null;
 		// Aircraft appearance is independent of whether random events are enabled.
 		LoadAircraftSprites();
+		RefreshSchedule();
+	}
+
+	internal static void ApplySetting()
+	{
+		if (activeInstance_ != null) activeInstance_.RefreshSchedule();
+	}
+
+	private void RefreshSchedule()
+	{
 		if (Settings.DISABLE_EVENTS)
 		{
+			// A pending closure or storm must still receive its Restore call.
+			// An idle/retrying scheduler can stop now without touching aircraft.
+			if (scheduler_ != null && !waitingForRestore_)
+			{
+				StopCoroutine(scheduler_);
+				scheduler_ = null;
+			}
 			return;
 		}
+		if (scheduler_ != null || !isActiveAndEnabled) return;
+		if (events_ == null) CreateEventPool();
+		scheduler_ = StartCoroutine(StartEventCoroutine());
+	}
+
+	private void CreateEventPool()
+	{
 		EngineOut item = base.gameObject.GetComponent<EngineOut>();
 		if (item == null)
 		{
@@ -100,7 +129,6 @@ public class EventManager : MonoBehaviour
 		};
 		Utils.Shuffle(events_);
 		Plugin.LogDebug("Event setup completed.");
-		StartCoroutine(StartEventCoroutine());
 	}
 
 	private static void LoadAircraftSprites()
@@ -152,6 +180,8 @@ public class EventManager : MonoBehaviour
 	private void OnDestroy()
 	{
 		StopAllCoroutines();
+		scheduler_ = null;
+		waitingForRestore_ = false;
 		events_?.Clear();
 		events_ = null;
 		if (activeInstance_ == this)

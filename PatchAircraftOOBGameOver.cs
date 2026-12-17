@@ -8,6 +8,7 @@ internal class PatchAircraftOOBGameOver
 {
 	private static bool Prefix(Aircraft aircraft)
 	{
+		if (!FlightSession.Enabled) return true;
 		RestrictedAreaManager restrictedAreaManager = RestrictedAreaManager.Instance;
 		if (aircraft == null || restrictedAreaManager == null)
 		{

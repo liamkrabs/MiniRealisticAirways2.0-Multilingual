@@ -165,7 +165,7 @@ public class AircraftState : MonoBehaviour
 		}
 	}
 
-	private void Update()
+	private void LateUpdate()
 	{
 		if (aircraft_ == null)
 		{

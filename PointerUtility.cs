@@ -18,10 +18,18 @@ internal static class PointerUtility
 	internal static bool TryGetDistance(Transform target, ref Camera camera, out float distanceSquared)
 	{
 		distanceSquared = float.PositiveInfinity;
-		if (target == null)
+		if (target == null || !TryGetPointer(ref camera, out var pointer))
 		{
 			return false;
 		}
+		Vector2 delta = (Vector2)target.position - pointer;
+		distanceSquared = delta.sqrMagnitude;
+		return distanceSquared <= PointerHitRadius * PointerHitRadius;
+	}
+
+	internal static bool TryGetPointer(ref Camera camera, out Vector2 pointer)
+	{
+		pointer = default;
 		if (camera == null)
 		{
 			camera = Camera.main;
@@ -36,8 +44,7 @@ internal static class PointerUtility
 			pointerFrame_ = Time.frameCount;
 			pointerCamera_ = camera;
 		}
-		Vector2 delta = (Vector2)target.position - pointer_;
-		distanceSquared = delta.sqrMagnitude;
-		return distanceSquared <= PointerHitRadius * PointerHitRadius;
+		pointer = pointer_;
+		return true;
 	}
 }

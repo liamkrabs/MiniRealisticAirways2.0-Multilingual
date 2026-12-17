@@ -23,6 +23,9 @@ internal partial class WindSock : MonoBehaviour
 	private RectTransform windsockRectTransform_;
 
 	private Image windsockImage_;
+	private WindArrowVisual compass_;
+
+	internal Sprite ArrowSprite => windsockImage_ == null ? null : windsockImage_.sprite;
 
 	private Canvas arrowCanvas_;
 
@@ -143,6 +146,7 @@ internal partial class WindSock : MonoBehaviour
 		}
 		windsockImage_ = selectedImage;
 		WindArrowVisual.Apply(windsockImage_);
+		compass_ = windsockImage_ == null ? null : windsockImage_.GetComponent<WindArrowVisual>();
 		arrowCanvas_ = windsockImage_ == null ? null : windsockImage_.canvas;
 		if (arrowCanvas_ == null && windsockImage_ != null)
 		{
@@ -332,7 +336,7 @@ internal partial class WindSock : MonoBehaviour
 			}
 			textGameObject_ = new GameObject("Text");
 			text_ = textGameObject_.AddComponent<TextMeshPro>();
-			text_.fontSize = 4f;
+			text_.fontSize = 3f;
 			text_.enableAutoSizing = false;
 			text_.enableWordWrapping = false;
 			text_.overflowMode = TextOverflowModes.Overflow;
@@ -352,20 +356,39 @@ internal partial class WindSock : MonoBehaviour
 		}
 	}
 
+	private bool started_;
+	private bool simulationStarted_;
+	private Vector2 originalPivot_;
+
 	private void Start()
 	{
-		if (!Settings.DISABLE_WIND)
+		started_ = true;
+		if (windsockRectTransform_ != null) originalPivot_ = windsockRectTransform_.pivot;
+		ApplySetting();
+	}
+
+	internal void ApplySetting()
+	{
+		if (!started_) return;
+		RefreshText();
+		if (windsockImage_ != null)
+			compass_?.SetWindEnabled(!Settings.DISABLE_WIND);
+		if (windsockRectTransform_ != null)
+			windsockRectTransform_.pivot = Settings.DISABLE_WIND ? originalPivot_ : new Vector2(.5f, .5f);
+		if (Settings.DISABLE_WIND)
 		{
+			if (text_ != null) text_.text = string.Empty;
+			return;
+		}
+		if (!simulationStarted_)
+		{
+			simulationStarted_ = true;
 			windDirection_ = UnityEngine.Random.value * 360f;
 			mainCamera_ = Camera.main;
 			windsockRectTransform_ = windsock_ == null ? null : windsock_.GetComponent<RectTransform>();
 			if (windsock_ != null && (windsockImage_ == null || arrowCanvas_ == null) && windsockRenderer_ == null)
 			{
 				ResolveArrowVisual();
-			}
-			if (windsockRectTransform_ != null)
-			{
-				windsockRectTransform_.pivot = new Vector2(0.5f, 0.5f);
 			}
 			// 仅在启动时确保一次可见；之后尊重游戏或其他 mod 对该按钮的隐藏意图。
 			if (windsock_ != null && !windsock_.activeSelf)
@@ -426,6 +449,21 @@ internal partial class WindSock : MonoBehaviour
 		windDirectionFailed_ = !directionReady;
 		if (Plugin.showText_ && text_ != null && textGameObject_ != null)
 		{
+			if (mainCamera_ != null && windsockImage_ != null)
+			{
+				var rect = windsockImage_.rectTransform;
+				var cam = GetArrowProjectionCamera();
+				var origin = RectTransformUtility.WorldToScreenPoint(cam, rect.position);
+				var top = RectTransformUtility.WorldToScreenPoint(cam, rect.TransformPoint(Vector3.up * 36f));
+				float pixels = Vector2.Distance(origin, top);
+				float density = mainCamera_.WorldToScreenPoint(text_.transform.TransformPoint(Vector3.up)).y
+					- mainCamera_.WorldToScreenPoint(text_.transform.position).y;
+				if (pixels > 0 && density > 0 && Mathf.Abs(text_.fontSize * density * .1f - pixels) > .05f)
+				{
+					text_.fontSize = 10f * pixels / density;
+					ApplySingleLineLayout();
+				}
+			}
 			UpdateTextPosition();
 		}
 	}
@@ -708,6 +746,17 @@ internal partial class WindSock : MonoBehaviour
 		arrowRightPixels = 0f;
 		arrowGeometrySource_ = ArrowGeometrySource.None;
 		Camera arrowCamera = GetArrowProjectionCamera();
+		if (compass_ != null && compass_.IsCompass)
+		{
+			// Project the radius, not the corners of a spinning square.
+			var rect = windsockImage_.rectTransform;
+			var center = RectTransformUtility.WorldToScreenPoint(arrowCamera, rect.position);
+			var rim = RectTransformUtility.WorldToScreenPoint(arrowCamera,
+				rect.TransformPoint(Vector3.right * (rect.rect.width * WindArrowShape.Outer / WindArrowShape.Width)));
+			arrowRightPixels = center.x + Vector2.Distance(center, rim);
+			arrowGeometrySource_ = ArrowGeometrySource.ImageRect;
+			return IsFinite(arrowRightPixels);
+		}
 		if (EnsureArrowGeometryCache() && cachedArrowImage_ != null && cachedArrowImage_.rectTransform != null && cachedArrowVisiblePoints_ != null && cachedArrowVisiblePoints_.Length > 0)
 		{
 			bool found = false;

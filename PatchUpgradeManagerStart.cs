@@ -14,7 +14,7 @@ internal class PatchUpgradeManagerStart
 
 	private static bool Prefix(UpgradeManager __instance, ref float ___upgradeInterval, out bool __state)
 	{
-		__state = __instance != null && !appliedInstances_.TryGetValue(__instance, out _);
+		__state = FlightSession.Enabled && __instance != null && !appliedInstances_.TryGetValue(__instance, out _);
 		if (__state)
 		{
 			appliedInstances_.Add(__instance, null);

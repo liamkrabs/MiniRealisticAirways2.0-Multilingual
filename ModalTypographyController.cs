@@ -6,7 +6,7 @@ using UnityEngine;
 namespace MiniRealisticAirways;
 
 /// <summary>
-/// Owns the four Mod text nodes inside a tutorial modal. It applies the
+/// Owns the Mod text nodes inside a tutorial modal. It applies the
 /// final typography after ModalWithButton.Show has enabled its hierarchy and
 /// adapts only the title line spacing when a long locale wraps to two lines.
 /// </summary>
@@ -16,11 +16,9 @@ internal sealed class ModalTypographyController : MonoBehaviour
 	private TMP_Text title_;
 	private TMP_Text heading_;
 	private TMP_Text description_;
-	private TMP_Text buttonLabel_;
 	private float titleBaseLineSpacing_;
 	private HorizontalAlignmentOptions titleBaseAlignment_;
 	private HorizontalAlignmentOptions headingBaseAlignment_;
-	private HorizontalAlignmentOptions buttonBaseAlignment_;
 	private bool initialized_;
 	private bool titleBaselineCaptured_;
 	private bool alignmentBaselineCaptured_;
@@ -61,11 +59,9 @@ internal sealed class ModalTypographyController : MonoBehaviour
 		StockLocalizationUtility.TakeLayoutOwnership(title_);
 		StockLocalizationUtility.TakeOwnership(heading_);
 		StockLocalizationUtility.TakeOwnership(description_);
-		StockLocalizationUtility.TakeOwnership(buttonLabel_);
 		ChineseTypography.Apply(title_, ChineseTypography.StockTextRole.ModalTitle);
 		ChineseTypography.Apply(heading_, ChineseTypography.StockTextRole.ModalHeading);
 		ChineseTypography.Apply(description_, ChineseTypography.StockTextRole.ModalDescription);
-		ChineseTypography.Apply(buttonLabel_, ChineseTypography.StockTextRole.ModalButton);
 		ApplyLocaleAlignment();
 		ApplyTitleLineSpacing();
 	}
@@ -86,17 +82,11 @@ internal sealed class ModalTypographyController : MonoBehaviour
 			{
 				description_.horizontalAlignment = HorizontalAlignmentOptions.Right;
 			}
-			if (buttonLabel_ != null)
-			{
-				buttonLabel_.horizontalAlignment = HorizontalAlignmentOptions.Center;
-			}
 			return;
 		}
 
-		// Tutorial.ApplyModalLocalization has already restored the page-specific
-		// description alignment (left/center). Restore the other nodes captured
-		// from the stock modal so switching back from Arabic cannot leave the title
-		// or button stuck on the previous locale's alignment.
+		// The guide sets its own paragraph alignment. Restore the heading
+		// and title after a switch away from Arabic.
 		if (alignmentBaselineCaptured_)
 		{
 			if (title_ != null)
@@ -106,10 +96,6 @@ internal sealed class ModalTypographyController : MonoBehaviour
 			if (heading_ != null)
 			{
 				heading_.horizontalAlignment = headingBaseAlignment_;
-			}
-			if (buttonLabel_ != null)
-			{
-				buttonLabel_.horizontalAlignment = buttonBaseAlignment_;
 			}
 		}
 	}
@@ -134,7 +120,6 @@ internal sealed class ModalTypographyController : MonoBehaviour
 		title_ = modal.title;
 		heading_ = modal.heading;
 		description_ = modal.description;
-		buttonLabel_ = modal.button == null ? null : modal.button.GetComponentInChildren<TMP_Text>(includeInactive: true);
 		if (title_ != null && !titleBaselineCaptured_)
 		{
 			titleBaseLineSpacing_ = title_.lineSpacing;
@@ -144,15 +129,13 @@ internal sealed class ModalTypographyController : MonoBehaviour
 		{
 			titleBaseAlignment_ = title_ == null ? HorizontalAlignmentOptions.Left : title_.horizontalAlignment;
 			headingBaseAlignment_ = heading_ == null ? HorizontalAlignmentOptions.Left : heading_.horizontalAlignment;
-			buttonBaseAlignment_ = buttonLabel_ == null ? HorizontalAlignmentOptions.Center : buttonLabel_.horizontalAlignment;
 			alignmentBaselineCaptured_ = true;
 		}
 		StockLocalizationUtility.TakeOwnership(title_);
 		StockLocalizationUtility.TakeLayoutOwnership(title_);
 		StockLocalizationUtility.TakeOwnership(heading_);
 		StockLocalizationUtility.TakeOwnership(description_);
-		StockLocalizationUtility.TakeOwnership(buttonLabel_);
-		initialized_ = title_ != null || heading_ != null || description_ != null || buttonLabel_ != null;
+		initialized_ = title_ != null || heading_ != null || description_ != null;
 	}
 
 	private IEnumerator RefreshCoroutine(int revision)
@@ -277,6 +260,5 @@ internal sealed class ModalTypographyController : MonoBehaviour
 		title_ = null;
 		heading_ = null;
 		description_ = null;
-		buttonLabel_ = null;
 	}
 }

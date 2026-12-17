@@ -14,7 +14,7 @@ internal static class ChineseTypography
 	internal enum StockTextRole
 	{
 		Generic,
-		QrhButton,
+		ManualButton,
 		ModalTitle,
 		ModalHeading,
 		ModalDescription,
@@ -71,15 +71,9 @@ internal static class ChineseTypography
 		ArabicTextFormatter.Apply(label);
 		// Keep the stock role's metrics and material, but repair the primary
 		// official face when its serialized TMP atlas does not contain this text.
-		// The service never adds another family to a fallback table.
+		// The Arabic runtime face also retains the original Latin key glyphs.
 		LocalizedFontRegistry.ApplyStock(label, StripRichText(label.text), role);
 		RefreshMesh(label);
-	}
-
-	/// <summary>Kept for source compatibility; stock QRH typography is authoritative.</summary>
-	internal static void ApplyQrhWeight(TMP_Text label)
-	{
-		Apply(label, StockTextRole.QrhButton);
 	}
 
 	/// <summary>Copies the active stock control's TMP metrics only.</summary>

@@ -95,6 +95,7 @@ internal static class ArabicTextFormatter
 	{
 		string logical = state.LogicalText ?? string.Empty;
 		string rendered = logical;
+		label.isRightToLeftText = false;
 		if (ModLocalization.IsRtl && logical.Length != 0)
 		{
 			rendered = Shape(logical);
@@ -123,6 +124,11 @@ internal static class ArabicTextFormatter
 
 	private static string Shape(string logical)
 	{
+		if (SharedHost.ShapeArabic != null) return SharedHost.ShapeArabic(logical);
+		// Key chords, identifiers and numeric lists keep their LTR order even in Arabic UI.
+		bool arabic = false;
+		foreach (char c in logical) if ((c >= '\u0600' && c <= '\u077f') || (c >= '\ufb50' && c <= '\ufdff') || (c >= '\ufe70' && c <= '\ufeff')) { arabic = true; break; }
+		if (!arabic) return logical;
 		if (logical.IndexOf('<') < 0)
 		{
 			return ArabicFixer.Fix(logical, showTashkeel: false, useHinduNumbers: false);

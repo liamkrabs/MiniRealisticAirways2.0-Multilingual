@@ -18,6 +18,7 @@ internal class PatchPathBasedCollidePredictAirGround
 
 	private static bool Prefix(Aircraft __instance, List<Vector3> PathA, Collider2D restrictArea, float? PremittedHdg, float? HdgRange, ref bool __result)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (PathA == null || PathA.Count == 0 || restrictArea == null)
 		{
 			return true;
@@ -27,7 +28,8 @@ internal class PatchPathBasedCollidePredictAirGround
 		{
 			return true;
 		}
-		if (restrictArea.gameObject != null && restrictArea.gameObject.layer == AircraftSafetyLayer && aircraftAltitude.altitude_ == AltitudeLevel.High && aircraftAltitude.targetAltitude_ == AltitudeLevel.High)
+		if (restrictArea.gameObject != null && restrictArea.gameObject.layer == AircraftSafetyLayer &&
+			(CompanionMods.AboveTerrain(aircraft) || (aircraftAltitude.altitude_ == AltitudeLevel.High && aircraftAltitude.targetAltitude_ == AltitudeLevel.High)))
 		{
 			__result = false;
 			return false;

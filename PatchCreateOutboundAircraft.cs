@@ -18,6 +18,7 @@ internal class PatchCreateOutboundAircraft
 {
 	private static void Postfix(Runway runway, Vector3 position, float heading, float nominalHeading, string lr, ColorCode.Option colorCode, ShapeCode.Option shapeCode, ref AircraftManager __instance, ref Aircraft __result)
 	{
+		if (!FlightSession.Enabled) return;
 		if (__result == null || __instance == null)
 		{
 			return;

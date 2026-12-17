@@ -13,6 +13,7 @@ internal class PatchOnTriggerEnter2D
 
 	private static bool Prefix(Collider2D other, ref bool ___mainMenuMode, ref ColorCode.Option ___colorCode, ref ShapeCode.Option ___shapeCode, ref Aircraft __instance, ref bool ___reachExit)
 	{
+		if (!FlightSession.Enabled) return true;
 		if (other == null || __instance == null || ___mainMenuMode || !other.CompareTag("CollideCheck"))
 		{
 			return false;
@@ -23,6 +24,7 @@ internal class PatchOnTriggerEnter2D
 		{
 			WaypointRef waypointRef = other.GetComponent<WaypointRef>();
 			Waypoint waypoint = waypointRef == null ? null : waypointRef.waypoint;
+			if (waypoint != null && CompanionMods.OwnsHandover(waypoint)) return true;
 			if (waypoint != null && ___colorCode == waypoint.colorCode && ___shapeCode == waypoint.shapeCode)
 			{
 				if (!AircraftState.GetAircraftStates(__instance, out var aircraftAltitude, out aircraftSpeed, out aircraftType))
@@ -64,7 +66,7 @@ internal class PatchOnTriggerEnter2D
 					return true;
 				}
 				if (aircraftAltitude2.altitude_ == AltitudeLevel.Ground || __instance.OnTheGround || aircraftAltitude3.altitude_ == AltitudeLevel.Ground || aircraft.OnTheGround) return false;
-				if (!AltitudeConflict.MayConflict(aircraftAltitude2, aircraftAltitude3))
+				if (!SafetyDirector.Conflict(__instance, aircraft))
 				{
 					return false;
 				}
@@ -72,6 +74,7 @@ internal class PatchOnTriggerEnter2D
 		}
 		else if (other.gameObject.layer == AircraftSafetyLayer)
 		{
+			if (CompanionMods.IsCruising(__instance)) return false;
 			Camera camera = Camera.main;
 			Vector2 vector = camera == null ? new Vector2(-1f, -1f) : camera.WorldToViewportPoint(__instance.gameObject.transform.position);
 			bool flag = vector.x >= 0f && vector.x <= 1f && vector.y >= 0f && vector.y <= 1f;

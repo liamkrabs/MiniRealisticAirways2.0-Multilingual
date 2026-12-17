@@ -12,6 +12,7 @@ internal struct TurnSpeedScope : IDisposable
 
 	internal static TurnSpeedScope Enter(Aircraft aircraft)
 	{
+		if (!FlightSession.Enabled) return default;
 		float factor = AircraftState.GetAircraftStates(aircraft, out var _, out var _, out var type)
 			&& type.weight_ == Weight.Light ? AircraftType.LIGHT_TURN_FACTOR : 1f;
 		var scope = new TurnSpeedScope { previous_ = Aircraft.TurnSpeed, active_ = true };
