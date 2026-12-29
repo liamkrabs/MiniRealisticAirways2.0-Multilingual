@@ -29,19 +29,15 @@ internal class PatchAircraftStart
 			if (!(__instance is AirForceOneEVAircraft) && aircraftType_ != null)
 			{
 				ReturnFlightState returning = __instance.GetComponent<ReturnFlightState>();
-				if (returning != null) returning.Apply(aircraftState);
+				if (returning != null) { returning.Apply(aircraftState); aircraftState.incident = IncidentKind.Engine; }
 				else
 				{
 					aircraftType_.weight_ = BaseAircraftType.RandomWeight();
 					aircraftType_.percentFuelLeft_ = 99;
 				}
 				// 燃油与其闪烁子协程由同一个组件拥有。
-				aircraftType_.StartCoroutine(aircraftType_.FuelManagementCoroutine());
-				if (returning != null)
-				{
-					aircraftType_.StartCoroutine(aircraftType_.DisableFuelGaugeCoroutine());
-					UnityEngine.Object.Destroy(returning);
-				}
+				aircraftType_.StartFuel();
+				if (returning != null) UnityEngine.Object.Destroy(returning);
 				aircraftType_.UpdateSprite();
 			}
 		}

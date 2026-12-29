@@ -29,6 +29,7 @@ public class RunwayClose : Event
 
 	public override bool Trigger()
 	{
+		if (MapManager.mapName == "Barra") return false;
 		if (activeInstance_ != null || runway_ != null || EventManager.closedRunway_ != null)
 		{
 			return false;
@@ -61,7 +62,7 @@ public class RunwayClose : Event
 
 	private bool TriggerForRunway(Runway runway)
 	{
-		if (runway == null || activeInstance_ != null || runway_ != null || EventManager.closedRunway_ != null)
+		if (MapManager.mapName == "Barra" || runway == null || activeInstance_ != null || runway_ != null || EventManager.closedRunway_ != null)
 			return false;
 		runway_ = runway;
 

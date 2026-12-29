@@ -18,6 +18,9 @@ public class AircraftState : MonoBehaviour
 
 	public Aircraft aircraft_;
 
+	internal IncidentKind incident;
+	internal bool serviced, transferred, lockedAltitude, lockedSpeed;
+
 	public bool weatherAffected_ = false;
 
 	private TMP_Text altitudeText_;
@@ -30,7 +33,7 @@ public class AircraftState : MonoBehaviour
 
 	private bool textCacheInitialized_;
 
-	private bool lastTextVisible_;
+	private bool lastTextVisible_, lastCruise_;
 
 	private bool lastBlinkPhase_;
 
@@ -165,6 +168,38 @@ public class AircraftState : MonoBehaviour
 		}
 	}
 
+	// Sample only this flight's 2D position. The normal path does not allocate,
+	// enumerate aircraft or log identifiers. Stop sampling while the clock is held.
+	private float nextPositionCheck_, lastMotion_, lastPhysics_;
+	private Vector2 lastPosition_;
+	private static float nextMotionReport_;
+
+	private void CheckMotion()
+	{
+		float now = Time.unscaledTime;
+		if (Time.timeScale <= 0f || !FlightSession.Running)
+		{
+			nextPositionCheck_ = 0f;
+			return;
+		}
+		if (now < nextPositionCheck_) return;
+		Vector2 position = aircraft_.transform.position;
+		if (nextPositionCheck_ <= 0f || !Application.isFocused || aircraft_.OnTheGround ||
+			aircraft_.state == Aircraft.State.Crashed || (position - lastPosition_).sqrMagnitude > .000001f)
+		{
+			lastPosition_ = position;
+			lastMotion_ = now;
+			lastPhysics_ = Time.fixedTime;
+		}
+		else if (now - lastMotion_ >= .75f && now >= nextMotionReport_)
+		{
+			nextMotionReport_ = now + 5f;
+			Plugin.Log?.LogWarning($"Flight movement stalled {now-lastMotion_:F2}s, fixed clock advanced {Time.fixedTime-lastPhysics_:F2}s, " +
+				$"scale {Time.timeScale:F2}, state {aircraft_.state}, enabled {aircraft_.enabled}, speed {aircraft_.speed:F2}, target {aircraft_.targetSpeed:F2}");
+		}
+		nextPositionCheck_ = now + .2f;
+	}
+
 	private void LateUpdate()
 	{
 		if (aircraft_ == null)
@@ -173,18 +208,22 @@ public class AircraftState : MonoBehaviour
 		}
 		else if (!(altitudeText_ == null) && !(speedText_ == null) && !(weightText_ == null) && !(fuelText_ == null) && aircraftAltitude_ != null && aircraftSpeed_ != null && aircraftType_ != null)
 		{
+			CheckMotion();
 			AircraftAltitude aircraftAltitude = aircraftAltitude_;
 			AircraftSpeed aircraftSpeed = aircraftSpeed_;
 			AircraftType aircraftType = aircraftType_;
 			bool airborne = IsAirborne();
 			bool visible = Plugin.showText_ && !DisableStateOnTouchedDown(aircraft_) && airborne;
+			if (!visible && textCacheInitialized_ && !lastTextVisible_) return;
+			bool cruise = CompanionMods.IsCruising(aircraft_);
 			bool transitioning = aircraftAltitude.altitude_ != aircraftAltitude.targetAltitude_ || Math.Abs(aircraft_.speed - aircraft_.targetSpeed) > Speed.SPEED_DELTA;
 			bool blinkPhase = transitioning && Animation.Blink();
-			if (textCacheInitialized_ && lastLocaleRevision_ == ModLocalization.Revision && visible == lastTextVisible_ && (!transitioning || (transitioning == lastTransitioning_ && blinkPhase == lastBlinkPhase_)) && (!visible || (aircraftAltitude.altitude_ == lastAltitude_ && aircraftAltitude.targetAltitude_ == lastTargetAltitude_ && aircraftSpeed.GetSpeed() == lastSpeed_ && Speed.ToModSpeed(aircraft_.targetSpeed) == lastTargetSpeed_ && aircraftType.percentFuelLeft_ == lastFuel_ && aircraftType.weight_ == lastWeight_)))
+			if (textCacheInitialized_ && lastCruise_ == cruise && lastLocaleRevision_ == ModLocalization.Revision && visible == lastTextVisible_ && (!transitioning || (transitioning == lastTransitioning_ && blinkPhase == lastBlinkPhase_)) && (!visible || (aircraftAltitude.altitude_ == lastAltitude_ && aircraftAltitude.targetAltitude_ == lastTargetAltitude_ && aircraftSpeed.GetSpeed() == lastSpeed_ && Speed.ToModSpeed(aircraft_.targetSpeed) == lastTargetSpeed_ && aircraftType.percentFuelLeft_ == lastFuel_ && aircraftType.weight_ == lastWeight_)))
 			{
 				return;
 			}
 			textCacheInitialized_ = true;
+			lastCruise_ = cruise;
 			lastTextVisible_ = visible;
 			lastBlinkPhase_ = blinkPhase;
 			lastTransitioning_ = transitioning;
@@ -214,7 +253,7 @@ public class AircraftState : MonoBehaviour
 			}
 			if (hudLayout_ != null)
 			{
-				hudLayout_.Refresh(visible, aircraftAltitude.altitude_, aircraftSpeed.GetSpeed());
+				hudLayout_.Refresh(visible, cruise ? aircraftAltitude.targetAltitude_ : aircraftAltitude.altitude_, aircraftSpeed.GetSpeed());
 			}
 		}
 	}

@@ -407,7 +407,7 @@ internal partial class WindSock : MonoBehaviour
 		{
 			if (!Plugin.showText_)
 			{
-				if (text_.text.Length != 0)
+				if (!string.IsNullOrEmpty(text_.text))
 				{
 					ChineseTypography.SetText(text_, "");
 				}

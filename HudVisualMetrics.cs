@@ -1,6 +1,6 @@
 namespace MiniRealisticAirways;
 
-// Aircraft and waypoint HUDs use the same font and level-block dimensions.
+// Waypoint dimensions. The two compact aircraft rows have their own metrics.
 internal static class HudVisualMetrics
 {
     internal const float FontSize = 5f;

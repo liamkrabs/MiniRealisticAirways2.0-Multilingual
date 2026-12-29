@@ -25,7 +25,7 @@ internal static class SafetyDirector
     private static readonly List<Aircraft> trackedAircraft = new();
     private static readonly List<string> trackedKeys = new();
     private static float nextScan;
-    private static readonly System.Reflection.FieldInfo NativeWarnings=AccessTools.Field(typeof(Aircraft),"TCASWarns");
+    private static StraightFlight.Motion[] motions = Array.Empty<StraightFlight.Motion>();
     private static readonly System.Reflection.FieldInfo AudioReported=AccessTools.Field(typeof(Aircraft),"audioHasReported");
     private static readonly System.Reflection.MethodInfo Generate = AccessTools.Method(typeof(Aircraft), "GenerateFlyingPath", new[] { typeof(int) });
     private static readonly System.Reflection.FieldInfo PathCache = AccessTools.Field(typeof(Aircraft), "PathCache");
@@ -35,6 +35,7 @@ internal static class SafetyDirector
     internal static void InvalidatePath(Aircraft a)
     {
         if (ReferenceEquals(a, null)) return;
+        CorridorForecast.Invalidate(a);
         paths.Remove(a);
         warningPaths.Remove(a);
         metrics.Remove(a);
@@ -59,6 +60,7 @@ internal static class SafetyDirector
         trackedKeys.Clear();
         ApproachConflictProtection.Reset();
         nextScan = 0;
+        CollisionWarningIcon.Reset();
         if (weatherTone != null) UnityEngine.Object.Destroy(weatherTone);
         weatherTone = null;
     }
@@ -91,9 +93,9 @@ internal static class SafetyDirector
         foreach (var n in entries.Values)
         {
             if ((n.Kind != "TCAS" && n.Kind != "GPWS") || n.Source != source) continue;
-            if (n.Kind == "GPWS" && CompanionMods.AboveTerrain(a)) continue;
+            if (n.Kind == "GPWS" && CorridorForecast.ProtectedFromTerrain(a)) continue;
             if (n.Kind == "TCAS" && (a.IsHovering || (source.GetComponent<AircraftRef>() is AircraftRef reference
-                && (reference.aircraft == null || reference.aircraft.OnTheGround || reference.aircraft.IsHovering || CompanionMods.Separated(a, reference.aircraft))))) continue;
+                && (reference.aircraft == null || reference.aircraft.OnTheGround || reference.aircraft.IsHovering || CorridorForecast.ClearedNow(a, reference.aircraft))))) continue;
             return true;
         }
         return false;
@@ -106,14 +108,14 @@ internal static class SafetyDirector
     }
     internal static void TrafficWarning(Aircraft a, Aircraft other, GameObject source, bool audioAlreadyPlayed)
     {
-        if (a == null || other == null || Settings.DISABLE_TCAS || CompanionMods.Separated(a, other)) return;
+        if (a == null || other == null || Settings.DISABLE_TCAS || CorridorForecast.ClearedNow(a, other)) return;
         string id = "TCAS:" + other.GetInstanceID();
         ObserveCore(a, id, "TCAS", Callsign(other), !audioAlreadyPlayed);
         BindCollisionSource(a, id, source);
     }
     internal static void TerrainWarning(Aircraft a, GameObject source)
     {
-        if (a == null || source == null || Settings.DISABLE_TCAS || CompanionMods.AboveTerrain(a)) return;
+        if (a == null || source == null || Settings.DISABLE_TCAS || CorridorForecast.ProtectedFromTerrain(a)) return;
         string id = "GPWS:" + source.GetInstanceID();
         // A native terrain warning still needs the shared icon when automatic
         // altitude control is unavailable (for example, during an approach).
@@ -122,14 +124,19 @@ internal static class SafetyDirector
         BindCollisionSource(a, id, source);
     }
     private static AudioClip weatherTone;
-    private static void PlayCautionTone(Vector3 position)
+    internal static void PrepareWarnings()
     {
+        CollisionWarningIcon.GetSprite();
         if(weatherTone==null)
         {
             const int rate=22050;var samples=new float[rate/5];
             for(int i=0;i<samples.Length;i++)samples[i]=0.15f*Mathf.Sin(2*Mathf.PI*880*i/rate)*Mathf.Sin(Mathf.PI*i/samples.Length);
             weatherTone=AudioClip.Create("Safety caution",samples.Length,1,rate,false);weatherTone.SetData(samples,0);
         }
+    }
+    private static void PlayCautionTone(Vector3 position)
+    {
+        if (weatherTone == null) PrepareWarnings();
         AudioSource.PlayClipAtPoint(weatherTone,position);
     }
     internal static void Hazard(Aircraft a, string id, string kind, AltitudeLevel target)
@@ -161,6 +168,8 @@ internal static class SafetyDirector
 
     private static List<Vector3> GeneratePath(Aircraft a, int samples)
     {
+        var straight = StraightFlight.TryPath(a, samples);
+        if (straight != null) return straight;
         object old = PathCache.GetValue(a);
         try { return Generate.Invoke(a, new object[] { samples }) as List<Vector3>; }
         finally { PathCache.SetValue(a, old); }
@@ -178,10 +187,16 @@ internal static class SafetyDirector
     private static float PredictConflict(Aircraft a, Aircraft b, List<Vector3> aPath, AltitudeLevel? aTarget, AltitudeLevel? bTarget, bool warningOnly)
     {
         const float clear = float.PositiveInfinity;
-        if (a == null || b == null || a == b || a.OnTheGround || b.OnTheGround || CompanionMods.Separated(a, b)
+        if (a == null || b == null || a == b || a.OnTheGround || b.OnTheGround || SpecialFlights.Parallel(a,b)
             || !AircraftState.GetAircraftStates(a, out var aa, out _, out _)
             || !AircraftState.GetAircraftStates(b, out var ba, out _, out _)) return clear;
-        if (aa.altitude_ < AltitudeLevel.Low || ba.altitude_ < AltitudeLevel.Low ||
+        var ca=CorridorForecast.For(a);
+        var cb=CorridorForecast.For(b);
+        if (ca==null && cb==null && CompanionMods.Separated(a,b)) return clear;
+        if (warningOnly && ((ca?.Covers(WarningLeadTime)==true && cb==null) ||
+            (cb?.Covers(WarningLeadTime)==true && ca==null))) return clear;
+        if (aa.altitude_ < AltitudeLevel.Low || ba.altitude_ < AltitudeLevel.Low) return clear;
+        if (ca?.Overlaps(cb) != true &&
             !AltitudeConflict.MayConflict(aa.altitude_, aTarget ?? aa.targetAltitude_, ba.altitude_, bTarget ?? ba.targetAltitude_))
             return clear;
 
@@ -193,32 +208,58 @@ internal static class SafetyDirector
         Vector3 ao = a.transform.position, bo = b.transform.position;
         if (warningOnly)
         {
-            float reach = SafetyDistance + WarningLeadTime * (av + bv);
+            float speedA = ca == null ? av : Mathf.Max(av, a.targetSpeed * Aircraft.SpeedScale / tick);
+            float speedB = cb == null ? bv : Mathf.Max(bv, b.targetSpeed * Aircraft.SpeedScale / tick);
+            float reach = SafetyDistance + WarningLeadTime * (speedA + speedB);
             // Even direct head-on flight cannot close this distance in time.
             if (((Vector2)(ao - bo)).sqrMagnitude > reach * reach) return clear;
         }
-        var pa = aPath ?? (warningOnly ? WarningPath(a) : Path(a));
-        var pb = warningOnly ? WarningPath(b) : Path(b);
+        var pa = ca?.Points ?? aPath ?? (warningOnly ? WarningPath(a) : Path(a));
+        var pb = cb?.Points ?? (warningOnly ? WarningPath(b) : Path(b));
         if (pa == null || pb == null || pa.Count == 0 || pb.Count == 0) return clear;
         // Different flight speeds and irregular landing polylines require distance sampling.
         // Caller-supplied preview lists can change in place. Never cache those.
-        PathMetrics ma = aPath == null ? Measure(a, pa, ao) : null;
-        PathMetrics mb = Measure(b, pb, bo);
+        PathMetrics ma = ca==null && aPath == null ? Measure(a, pa, ao) : null;
+        PathMetrics mb = cb==null ? Measure(b, pb, bo) : null;
         float limit = warningOnly ? WarningLeadTime : float.PositiveInfinity;
-        float end = Mathf.Min(ma == null ? Length(pa, ao) / av : ma.LengthTo(av * limit) / av,
-            mb.LengthTo(bv * limit) / bv);
+        float end = Mathf.Min(ca != null ? pa.Count*tick*StepsPerSample : ma == null ? Length(pa, ao) / av : ma.LengthTo(av * limit) / av,
+            cb != null ? pb.Count*tick*StepsPerSample : mb.LengthTo(bv * limit) / bv);
         if (warningOnly) end = Mathf.Min(end, WarningLeadTime);
         if (!(end >= 0f) || float.IsInfinity(end)) return clear;
+        // The boxes contain every measured segment, including a partial final one.
+        // A drag preview can be mutated in place. Never reuse bounds for it.
+        if (ma != null && mb != null && ma.SeparatedFrom(mb)) return clear;
+        bool ordinary = ca == null && cb == null;
+        var finalA = aTarget ?? aa.targetAltitude_;
+        var finalB = bTarget ?? ba.targetAltitude_;
+        bool steadyA = aa.altitude_ == finalA, steadyB = ba.altitude_ == finalB;
+        float settledAt = AircraftAltitude.StepDuration * Math.Max(
+            Math.Abs((int)finalA - (int)aa.altitude_), Math.Abs((int)finalB - (int)ba.altitude_));
         float step = tick * StepsPerSample;
         int ia = 0, ib = 0;
         float da = 0, db = 0;
+        float earliest = 0f;
         for (float t = 0; ; )
         {
-            if (aa.PredictAltitude(t, aTarget) == ba.PredictAltitude(t, bTarget))
+            if (t >= earliest)
             {
-                Vector2 x = Sample(pa, ao, av * t, ref ia, ref da, ma);
-                Vector2 y = Sample(pb, bo, bv * t, ref ib, ref db, mb);
-                if ((x - y).sqrMagnitude < SafetyDistance * SafetyDistance) return t;
+                bool upperA = ca?.Protected(t) == true, upperB = cb?.Protected(t) == true;
+                bool settled = t >= settledAt;
+                if (ordinary && settled && finalA != finalB) return clear;
+                if (upperA == upperB && (upperA ||
+                    (steadyA || settled ? finalA : aa.PredictAltitude(t, aTarget)) ==
+                    (steadyB || settled ? finalB : ba.PredictAltitude(t, bTarget))))
+                {
+                    Vector2 x = ca?.At(ao,t) ?? Sample(pa, ao, av * t, ref ia, ref da, ma);
+                    Vector2 y = cb?.At(bo,t) ?? Sample(pb, bo, bv * t, ref ib, ref db, mb);
+                    float gap2 = (x - y).sqrMagnitude;
+                    if (gap2 < SafetyDistance * SafetyDistance) return t;
+                    // Ordinary polylines are sampled by distance. Even head-on
+                    // they cannot close faster than av+bv. Keep the original
+                    // float grid and a margin for interpolation roundoff.
+                    if (ordinary)
+                        earliest = t + (Mathf.Sqrt(gap2) - SafetyDistance - .001f) / (av + bv);
+                }
             }
             // Include the exact last point when the path ends between samples.
             float next = Mathf.Min(t + step, end);
@@ -236,12 +277,22 @@ internal static class SafetyDirector
         private float[] segments = Array.Empty<float>();
         private int measured;
         private float distance;
+        private float minX, maxX, minY, maxY;
+
+        internal bool SeparatedFrom(PathMetrics other)
+        {
+            const float margin = SafetyDistance + .001f;
+            return minX > other.maxX + margin || other.minX > maxX + margin
+                || minY > other.maxY + margin || other.minY > maxY + margin;
+        }
 
         internal void Bind(List<Vector3> points, Vector2 start)
         {
             if (ReferenceEquals(points, path) && start.x == origin.x && start.y == origin.y) return;
             path = points;
             origin = start;
+            minX = maxX = start.x;
+            minY = maxY = start.y;
             distance = 0f;
             measured = 0;
             if (segments.Length < points.Count) segments = new float[points.Count];
@@ -252,7 +303,12 @@ internal static class SafetyDirector
             while (measured < path.Count && distance <= limit)
             {
                 Vector2 previous = measured == 0 ? origin : (Vector2)path[measured - 1];
-                float length = Vector2.Distance(previous, path[measured]);
+                Vector2 point = path[measured];
+                if (point.x < minX) minX = point.x;
+                if (point.x > maxX) maxX = point.x;
+                if (point.y < minY) minY = point.y;
+                if (point.y > maxY) maxY = point.y;
+                float length = Vector2.Distance(previous, point);
                 segments[measured++] = length;
                 distance += length;
             }
@@ -287,27 +343,37 @@ internal static class SafetyDirector
     internal static void Tick()
     {
         if (Time.timeScale <= 0 || Time.time < nextScan || LevelManager.Instance == null || AircraftManager.Instance == null) return;
-        nextScan=Time.time+0.2f; paths.Clear(); warningPaths.Clear();
+        nextScan=Time.time+0.2f; paths.Clear(); warningPaths.Clear(); CorridorForecast.NewScan();
         var all=AircraftManager.GetAircraft(); if(all==null) return;
         if (!Settings.DISABLE_TCAS)
         {
             // One aircraft still needs terrain protection. Do not depend on paired traffic
             // scans or a previous native warning/command to discover a terrain hazard.
-            Camera camera = Camera.main;
+            Camera camera = null;
             foreach (var aircraft in all)
-                if (aircraft != null && AircraftViewport.IsVisible(aircraft, camera)
-                    && AircraftState.GetAircraftState(aircraft, out var state) && state.aircraftAltitude_ != null
-                    && state.aircraftAltitude_.CanReceiveAltitudeCommand && !state.aircraftAltitude_.IsLanding()
+                if (AircraftState.GetAircraftState(aircraft, out var state) && state.aircraftAltitude_ != null
                     && (state.aircraftAltitude_.altitude_ != AltitudeLevel.High || state.aircraftAltitude_.targetAltitude_ != AltitudeLevel.High)
-                    && !CompanionMods.AboveTerrain(aircraft)
+                    && state.aircraftAltitude_.CanReceiveAltitudeCommand && !state.aircraftAltitude_.IsLanding()
+                    && AircraftViewport.IsVisible(aircraft, camera ??= Camera.main)
+                    && !CorridorForecast.ProtectedFromTerrain(aircraft)
                     && TerrainForecast.MayReachTerrain(aircraft)
-                    && TerrainForecast.TryFindHazard(aircraft, WarningPath(aircraft), out var terrain))
+                    && TerrainForecast.TryFindHazard(aircraft, CorridorForecast.For(aircraft)?.Points ?? WarningPath(aircraft), out var terrain))
                 {
                     Hazard(aircraft, "GPWS:" + terrain.gameObject.GetInstanceID(), "GPWS", AltitudeLevel.High);
                     BindCollisionSource(aircraft, "GPWS:" + terrain.gameObject.GetInstanceID(), terrain.gameObject);
                 }
+            // Prepare horizontal motion once per scan, after terrain checks.
+            // TCAS resolutions change altitude only. A potential conflict still
+            // goes through the original prediction and resolution in pair order.
+            if (all.Length > 1)
+            {
+                if (motions.Length < all.Length) Array.Resize(ref motions, Math.Max(16, all.Length * 2));
+                float ticks = WarningLeadTime / (Time.fixedDeltaTime * StepsPerSample);
+                for (int i = 0; i < all.Length; ++i) motions[i] = new StraightFlight.Motion(all[i], ticks);
+            }
             for(int i=0;i<all.Length;i++) for(int j=i+1;j<all.Length;j++)
             {
+                if (motions[i].SafelyApart(motions[j])) continue;
                 var a=all[i];var b=all[j];
                 if(a==null||b==null||a.IsHovering||b.IsHovering||!TrafficThreat(a,b)) continue;
                 string ak="TCAS:"+b.GetInstanceID(), bk="TCAS:"+a.GetInstanceID();
@@ -321,8 +387,9 @@ internal static class SafetyDirector
         // separation already made its prediction safe. Keep its icons in sync as well.
         foreach (var aircraft in all)
         {
-            if (aircraft == null || NativeWarnings.GetValue(aircraft) is not Dictionary<GameObject, VWIndicator> warnings || warnings.Count == 0)
-                continue;
+            if (aircraft == null) continue;
+            var warnings = CollisionWarningSync.Warnings(aircraft);
+            if (warnings == null || warnings.Count == 0) continue;
             foreach (var other in warnings.Keys)
             {
                 if (other != null && other.GetComponent<AircraftRef>() is AircraftRef reference &&
@@ -388,8 +455,6 @@ internal sealed class SafetyNotice : MonoBehaviour
     internal Aircraft Aircraft;
     private TextMeshPro label;
     private SpriteRenderer collisionIcon;
-    private Texture2D collisionTexture;
-    private Sprite collisionSprite;
     private bool trafficActive;
     private float trafficStarted;
 
@@ -417,11 +482,10 @@ internal sealed class SafetyNotice : MonoBehaviour
         trafficActive = active;
         if (!active) { if (collisionIcon != null) collisionIcon.enabled = false; return; }
         var fuel = Aircraft.GetComponent<FuelGauge>()?.spriteRenderer_;
-        if (collisionSprite == null) collisionSprite = CollisionWarningIcon.Create(out collisionTexture);
         if (collisionIcon == null)
         {
             var go = new GameObject("TCAS collision icon"); go.transform.SetParent(transform, false);
-            collisionIcon = go.AddComponent<SpriteRenderer>(); collisionIcon.sprite = collisionSprite; collisionIcon.color = Color.white;
+            collisionIcon = go.AddComponent<SpriteRenderer>(); collisionIcon.sprite = CollisionWarningIcon.GetSprite(); collisionIcon.color = Color.white;
             AircraftVisualSortingController.GetOrCreate(Aircraft)?.RegisterGaugeRenderers(new[] { collisionIcon });
         }
         collisionIcon.transform.rotation = Quaternion.identity;
@@ -454,7 +518,5 @@ internal sealed class SafetyNotice : MonoBehaviour
     {
         if(label!=null)Destroy(label.gameObject);
         if(collisionIcon!=null)Destroy(collisionIcon.gameObject);
-        if(collisionSprite!=null)Destroy(collisionSprite);
-        if(collisionTexture!=null)Destroy(collisionTexture);
     }
 }

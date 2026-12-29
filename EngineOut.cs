@@ -7,102 +7,93 @@ namespace MiniRealisticAirways;
 
 public class EngineOut : Event
 {
-	private string callSign_ = "CA3115";
+	public override bool Trigger() => FlightIncidents.RequestTimed();
 
-	private const float RANDOM_BASE_TIME = 15f;
-
-	private const float RANDOM_TIME_OFFSET_LIMIT = 5f;
-
-	public override bool Trigger()
+	internal void Announce(AircraftState state, IncidentKind kind)
 	{
-		Aircraft aircraft = null;
-		Aircraft[] outboundAircraft = AircraftManager.GetOutboundAircraft();
-		if (outboundAircraft == null)
+		var a = state.aircraft_;
+		if (kind == IncidentKind.Emergency && AudioManager.instance != null)
 		{
-			return false;
+			int n = Random.Range(0, 3);
+			AudioManager.instance.StartCoroutine(AudioManager.instance.PlayWithCallsign("PanPanPan/Random_" + n,
+				null, AudioManager.AudioCharacter.Antoni, 3f, ignoreOccupied: true));
 		}
-		foreach (Aircraft aircraft2 in outboundAircraft)
+		if (kind == IncidentKind.Engine || kind == IncidentKind.Fuel)
 		{
-			if (AircraftState.GetAircraftStates(aircraft2, out var _, out var _, out var aircraftType) && aircraft2.state == Aircraft.State.TakingOff && aircraftType.weight_ == Weight.Medium)
-			{
-				aircraft = aircraft2;
-				break;
-			}
+			try { PlayRadio(kind == IncidentKind.Engine ? "eng" : "fuel"); }
+			catch (System.Exception e) { Plugin.Log?.LogWarning("Incident voice unavailable: " + e.Message); }
 		}
-		if (aircraft == null)
-		{
-			return false;
-		}
-		StartCoroutine(EngineOutCoroutine(aircraft));
-		Plugin.Log?.LogInfo("EngineOut Triggered.");
-		return true;
+		if (kind == IncidentKind.Engine)
+			state.StartCoroutine(ReportEngine(state));
+		else
+			state.StartCoroutine(TextDisplayCoroutine(a, ModLocalization.Get(
+				kind == IncidentKind.Fuel ? "incident.fuel" : "incident.em"), 3f, 3f));
 	}
 
-	private IEnumerator EngineOutCoroutine(Aircraft aircraft)
+	// Short mono radio phrases embedded as signed 8 kHz PCM. The stock
+	// controller supplies the user's radio toggle and global volume.
+	private AudioSource radio;
+	private void PlayRadio(string id)
 	{
-		InitCallSign();
-		while (aircraft != null && aircraft.state == Aircraft.State.TakingOff)
+		var options = OptionsManager.instance;
+		if (options == null || !options.RadioCalloutOn || Application.isBatchMode) return;
+		float volume = options.GetFieldValue<int>("VolumeIndex") switch
 		{
-			yield return new WaitForSeconds(1f);
-		}
-		if (aircraft == null)
+			0 => 0f, 1 => .25f, 3 => 1f, _ => .75f
+		};
+		if (volume <= 0) return;
+		using var stream = typeof(EngineOut).Assembly.GetManifestResourceStream("MiniRealisticAirways.audio." + id);
+		if (stream == null) return;
+		using var reader = new System.IO.BinaryReader(stream);
+		var pcm = new float[stream.Length / 2];
+		for (int i=0; i<pcm.Length; i++) pcm[i] = reader.ReadInt16() / 32768f;
+		if (radio == null)
 		{
-			yield break;
+			radio = gameObject.AddComponent<AudioSource>();
+			radio.playOnAwake = false;
+			radio.spatialBlend = 0;
 		}
-		yield return new WaitForSeconds(RANDOM_BASE_TIME + 2f * RANDOM_TIME_OFFSET_LIMIT * Random.value - RANDOM_TIME_OFFSET_LIMIT);
-		AircraftAltitude aircraftAltitude = null;
-		AircraftSpeed aircraftSpeed = null;
-		AircraftType aircraftType = null;
-		while (aircraft != null && !AircraftState.GetAircraftStates(aircraft, out aircraftAltitude, out aircraftSpeed, out aircraftType))
-		{
-			yield return new WaitForFixedUpdate();
-		}
-		if (aircraft == null)
-		{
-			yield break;
-		}
-		aircraftAltitude.tcasAction_ = TCASAction.Disabled;
-		aircraftAltitude.altitudeDisabled_ = true;
-		aircraftSpeed.speedDisabled_ = true;
-		ShowCallSign(aircraft);
-		yield return TextDisplayCoroutine(aircraft, ModLocalization.Get("engine.mayday"), 3f, 2f);
-		yield return TextDisplayCoroutine(aircraft, ModLocalization.Format("engine.failure", callSign_), 5f, 3f);
-		yield return TextDisplayCoroutine(aircraft, ModLocalization.Get("engine.return"), 5f, 3f);
-		if (aircraft == null || aircraft.AP == null || AircraftManager.Instance == null)
-		{
-			yield break;
-		}
-		CreateReturnFlight(aircraft, aircraftAltitude, aircraftSpeed, aircraftType);
+		if (radio.clip != null) Destroy(radio.clip);
+		radio.clip = AudioClip.Create("MRA "+id,pcm.Length,1,8000,false);
+		radio.clip.SetData(pcm,0);
+		radio.volume = volume;
+		radio.Play();
 	}
 
-	private void CreateReturnFlight(Aircraft original, AircraftAltitude altitude, AircraftSpeed speed, AircraftType type)
+	private void OnDestroy()
 	{
-		// 先成功创建替代机，再销毁原机；创建失败不会丢失原机。
-		Aircraft returning = AircraftManager.Instance.CreateInboundAircraft(original.AP.transform.position, original.heading);
-		if (returning == null)
-		{
-			altitude.altitudeDisabled_ = false;
-			altitude.tcasAction_ = TCASAction.None;
-			speed.speedDisabled_ = false;
-			Plugin.Log?.LogWarning("Engine-out return aircraft creation failed; original aircraft retained.");
-			return;
-		}
-		ReturnFlightState initial = returning.gameObject.AddComponent<ReturnFlightState>();
-		initial.Weight = type.weight_;
-		initial.Altitude = altitude.altitude_;
-		initial.TargetAltitude = altitude.targetAltitude_;
-		initial.Speed = original.speed;
-		initial.TargetSpeed = original.targetSpeed;
-		initial.CallSign = callSign_;
-		original.ConditionalDestroy();
+		if (radio != null && radio.clip != null) Destroy(radio.clip);
 	}
 
-	private void ShowCallSign(Aircraft aircraft)
+	// A valid landing clearance must still be able to command Low and the
+	// landing speed during the radio exchange. Only unlock our own locks.
+	internal static void PrepareApproach(Aircraft a)
 	{
-		if (aircraft != null && aircraft.callsignText != null)
+		if (!FlightSession.Running || !AircraftState.GetAircraftState(a,out var state) ||
+			state.incident != IncidentKind.Engine) return;
+		if (state.lockedAltitude) state.aircraftAltitude_.altitudeDisabled_ = false;
+		if (state.lockedSpeed) state.aircraftSpeed_.speedDisabled_ = false;
+		state.lockedAltitude = state.lockedSpeed = false;
+	}
+
+	private IEnumerator ReportEngine(AircraftState state)
+	{
+		var a = state.aircraft_;
+		var speed = state.aircraftSpeed_;
+		var altitude = state.aircraftAltitude_;
+		bool locked = a.state != Aircraft.State.Landing;
+		state.lockedAltitude = locked && !altitude.altitudeDisabled_;
+		state.lockedSpeed = locked && !speed.speedDisabled_;
+		try
 		{
-			aircraft.ShowCallSign(show: true);
-			aircraft.callsignText.text = callSign_;
+			if (locked) { altitude.altitudeDisabled_ = true; speed.speedDisabled_ = true; }
+			yield return TextDisplayCoroutine(a, ModLocalization.Get("engine.mayday"), 3f, 2f);
+			yield return TextDisplayCoroutine(a, ModLocalization.Get("engine.failure"), 5f, 3f);
+			yield return TextDisplayCoroutine(a, ModLocalization.Get("engine.return"), 5f, 3f);
+		}
+		finally
+		{
+			if (state != null && altitude != null && speed != null) PrepareApproach(a);
 		}
 	}
 
@@ -214,10 +205,5 @@ public class EngineOut : Event
 			Plugin.LogDebug("Engine-out dialogue line metric was unavailable: " + exception.GetBaseException().Message);
 		}
 		return 0f;
-	}
-
-	private void InitCallSign()
-	{
-		callSign_ = "CA" + Random.Range(1000, 9999);
 	}
 }

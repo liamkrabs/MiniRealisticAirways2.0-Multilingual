@@ -28,6 +28,7 @@ public sealed class AircraftVisualSortingController : MonoBehaviour
 	private SortingGroup sortingGroup_;
 
 	private AltitudeLevel lastAltitude_;
+	private bool lastCruising_;
 
 	private int sortingLayerId_;
 
@@ -57,6 +58,8 @@ public sealed class AircraftVisualSortingController : MonoBehaviour
 	}
 
 	internal AltitudeLevel CurrentAltitude => lastAltitude_;
+
+	internal bool IsCruising => lastCruising_;
 
 	internal int SortingLayerId => sortingLayerId_;
 
@@ -127,6 +130,7 @@ public sealed class AircraftVisualSortingController : MonoBehaviour
 		}
 
 		lastAltitude_ = aircraftAltitude_.altitude_;
+		lastCruising_ = CompanionMods.IsCruising(aircraft_);
 		initialized_ = true;
 		ApplyMemberSorting();
 		AircraftVisualSortingRegistry.Register(this);
@@ -328,9 +332,11 @@ public sealed class AircraftVisualSortingController : MonoBehaviour
 			return;
 		}
 		AltitudeLevel altitude = aircraftAltitude_.altitude_;
-		if (altitude != lastAltitude_)
+		bool cruising = CompanionMods.IsCruising(aircraft_);
+		if (altitude != lastAltitude_ || cruising != lastCruising_)
 		{
 			lastAltitude_ = altitude;
+			lastCruising_ = cruising;
 			AircraftVisualSortingRegistry.NotifyAltitudeChanged(this);
 		}
 	}

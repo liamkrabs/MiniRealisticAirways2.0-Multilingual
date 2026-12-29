@@ -159,8 +159,15 @@ public class PatchLandCoroutine
 			{
 				bool moved;
 				// 迭代器调用不会执行协程体；每次 MoveNext 才需要转弯系数，绝不跨 yield。
-				using (TurnSpeedScope.Enter(__instance)) moved = result.MoveNext();
-				if (!moved) yield break;
+				var previous = RunwayUsePenalty.Operating;
+				RunwayUsePenalty.Operating = __instance;
+				try { using (TurnSpeedScope.Enter(__instance)) moved = result.MoveNext(); }
+				finally { RunwayUsePenalty.Operating = previous; }
+				if (!moved)
+				{
+					SpecialFlights.Complete(__instance);
+					yield break;
+				}
 				if (__instance != null && __instance.state == Aircraft.State.Landing)
 				{
 					if (__instance.targetSpeed > 0f && !float.IsNaN(__state)) __instance.targetSpeed = __state;

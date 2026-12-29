@@ -19,10 +19,27 @@ internal static class FlightBindings
     internal static bool Consumed => Capturing || consumedFrame == Time.frameCount ||
         (SharedHost.HasInput && SharedHost.InputBlocked("real"));
 
-    private static bool UsesKey(string key)
+    internal static Func<string> ReadVoiceKey;
+    internal static Func<bool> Transmitting;
+
+    private static bool Overlaps(string chord, string key)
+    {
+        if (string.IsNullOrEmpty(chord) || string.IsNullOrEmpty(key)) return false;
+        if (chord == key || chord.EndsWith("+" + key, StringComparison.Ordinal)) return true;
+        return key switch
+        {
+            "LeftControl" or "RightControl" => chord.Contains("Ctrl+"),
+            "LeftShift" or "RightShift" => chord.Contains("Shift+"),
+            "LeftAlt" or "RightAlt" => chord.Contains("Alt+"),
+            "LeftCommand" or "RightCommand" or "LeftApple" or "RightApple" => chord.Contains("Cmd+"),
+            _ => false
+        };
+    }
+
+    internal static bool UsesKey(string key)
     {
         foreach (var chord in values)
-            if (chord == key || chord.EndsWith("+" + key, StringComparison.Ordinal)) return true;
+            if (Overlaps(chord, key)) return true;
         return false;
     }
     internal static void Initialize(ConfigFile config)
@@ -61,14 +78,13 @@ internal static class FlightBindings
     internal static void Reset()
     {
         CancelCapture();
-        if (SharedHost.HasInput)
-            foreach (var binding in Defaults)
-                if (SharedHost.CheckBinding("real", binding, false) == 2)
-                {
-                    MessageKey = "controls.conflict";
-                    Revision++;
-                    return;
-                }
+        for (int a = 0; a < 5; a++) for (int slot = 0; slot < 2; slot++)
+            if (CheckBinding((FlightAction)a, Defaults[a, slot]) == 2)
+            {
+                MessageKey = "controls.conflict";
+                Revision++;
+                return;
+            }
         for (int a = 0; a < 5; a++) for (int s = 0; s < 2; s++)
         { values[a,s] = Defaults[a,s]; if (entries[a,s] != null) entries[a,s].Value = Defaults[a,s]; }
         CacheBindings(); MessageKey = ""; Revision++; ModLocalization.RefreshSubscribers();
@@ -102,6 +118,9 @@ internal static class FlightBindings
     }
     private static int CheckBinding(FlightAction action, string binding, bool loading = false)
     {
+        // Do not overwrite saved bindings on load. Check live PTT edits even
+        // when running with only the voice plugin or with an older shared host.
+        if (!loading && Overlaps(binding, ReadVoiceKey?.Invoke())) return 2;
         if (SharedHost.HasInput)
             return SharedHost.CheckBinding(action == FlightAction.Rename ? "rename" : "real", binding, loading);
         string[] parts = binding.Split('+'); string k = parts[parts.Length-1];
@@ -145,7 +164,12 @@ internal static class FlightBindings
             var key = keys[i];
             if (key.Mods == mods && (key.Wheel * wheel > 0 ||
                 (key.Key != KeyCode.None && Input.GetKeyDown(key.Key))))
+            {
+                // Legacy settings may already overlap. A recording which owns
+                // a held modifier wins only over chords using that same key.
+                if (Transmitting?.Invoke() == true && Overlaps(values[i / 2, i % 2], ReadVoiceKey?.Invoke())) continue;
                 pressedMask |= 1 << (i / 2);
+            }
         }
         return pressedMask;
     }

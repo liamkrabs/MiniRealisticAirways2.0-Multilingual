@@ -12,8 +12,12 @@ namespace MiniRealisticAirways;
 })]
 internal class PatchPathBasedCollidePredictAirAir
 {
-	private static bool Prefix(Aircraft __instance, List<Vector3> PathA, Aircraft otherAircraft, ref bool __result)
+	// HarmonyX can run later prefixes after another owner has already
+	// resolved the call. Keep its result, including a pre-descent alert.
+	[HarmonyAfter(BaseModIdentity.PluginId, BaseModIdentity.PreviousId)]
+	private static bool Prefix(bool __runOriginal, Aircraft __instance, List<Vector3> PathA, Aircraft otherAircraft, ref bool __result)
 	{
+		if (!__runOriginal) return false;
 		if (!FlightSession.Enabled) return true;
 		if (PathA == null || PathA.Count == 0 || otherAircraft == null)
 		{

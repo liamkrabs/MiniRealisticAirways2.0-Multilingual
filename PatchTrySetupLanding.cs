@@ -12,7 +12,12 @@ internal static class PatchTrySetupLanding
         __state = TurnSpeedScope.Enter(__instance);
         if (!FlightSession.Enabled) return true;
         if (TakeoffOrders.Pending(__instance)) return false;
-        if (!RunwayClose.IsRunwayClosed(runway ? runway : Aircraft.CurrentCommandingRunway)) return true;
+        var target = runway ? runway : Aircraft.CurrentCommandingRunway;
+        if (target == null) return true;
+        var start = __instance.GetClosestRunwayPoint(target);
+        bool restricted = start == (UnityEngine.Vector2)target.PILSStart.position
+            ? target.DisablePILSStart : target.DisablePILSEnd;
+        if (!EmergencyRunways.Closed(target) && (!restricted || FlightIncidents.Urgent(__instance))) return true;
         if (doLand) AudioManager.instance?.PlayCanNotComply();
         return false;
     }
@@ -23,10 +28,18 @@ internal static class PatchTrySetupLanding
 [HarmonyPatch(typeof(Aircraft), "Land", new[] { typeof(Runway), typeof(bool) })]
 internal static class LandingRunwayCommit
 {
-    private static void Prefix(Aircraft __instance) => LandingClearance.Issue(__instance);
+    private static void Prefix(Aircraft __instance)
+    {
+        EngineOut.PrepareApproach(__instance);
+        LandingClearance.Issue(__instance);
+    }
 }
 [HarmonyPatch(typeof(Aircraft), "Land", new[] { typeof(bool) })]
 internal static class LandingCommit
 {
-    private static void Prefix(Aircraft __instance) => LandingClearance.Issue(__instance);
+    private static void Prefix(Aircraft __instance)
+    {
+        EngineOut.PrepareApproach(__instance);
+        LandingClearance.Issue(__instance);
+    }
 }

@@ -84,6 +84,7 @@ public class EventManager : MonoBehaviour
 	{
 		if (Settings.DISABLE_EVENTS)
 		{
+			FlightIncidents.StopNewEvents();
 			// A pending closure or storm must still receive its Restore call.
 			// An idle/retrying scheduler can stop now without touching aircraft.
 			if (scheduler_ != null && !waitingForRestore_)
@@ -120,13 +121,9 @@ public class EventManager : MonoBehaviour
 		{
 			badWeatherEvent = base.gameObject.AddComponent<BadWeather>();
 		}
-		events_ = new List<Event>
-		{
-			item,
-			item2,
-			lowFuelEvent,
-			badWeatherEvent
-		};
+		// Retain both aircraft slots in the shuffle. They share one draw.
+		events_ = new List<Event> { item, lowFuelEvent, badWeatherEvent };
+		if (MapManager.mapName != "Barra") events_.Add(item2);
 		Utils.Shuffle(events_);
 		Plugin.LogDebug("Event setup completed.");
 	}

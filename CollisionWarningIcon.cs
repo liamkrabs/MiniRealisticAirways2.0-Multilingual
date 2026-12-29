@@ -4,27 +4,24 @@ namespace MiniRealisticAirways;
 
 internal static class CollisionWarningIcon
 {
-    internal static Sprite Create(out Texture2D texture)
+    // A scene owns one immutable sprite. Each flight keeps its own renderer
+    // and blink clock, so clearing one warning cannot hide another flight's.
+    private static Texture2D texture;
+    private static Sprite sprite;
+
+    internal static void Reset()
     {
-        const int size = 32;
-        texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        texture.name = "TCAS GPWS offset arrows";
-        texture.wrapMode = TextureWrapMode.Clamp;
-        texture.filterMode = FilterMode.Bilinear;
-        var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
-        {
-            // Unity texture Y points upward: upper arrow right, lower arrow left.
-            bool upper = (x >= 4 && x <= 24 && y >= 21 && y <= 24)
-                || (x >= 22 && x <= 29 && System.Math.Abs(2 * y - 45) <= 2 * (29 - x) + 1);
-            int mirrored = 31 - x;
-            bool lower = (mirrored >= 4 && mirrored <= 24 && y >= 7 && y <= 10)
-                || (mirrored >= 22 && mirrored <= 29 && System.Math.Abs(2 * y - 17) <= 2 * (29 - mirrored) + 1);
-            pixels[y * size + x] = upper || lower ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
-        }
-        texture.SetPixels32(pixels); texture.Apply(false, false);
-        var sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
-        sprite.name = "TCAS collision icon";
+        if (sprite != null) Object.Destroy(sprite);
+        if (texture != null) Object.Destroy(texture);
+        sprite = null;
+        texture = null;
+    }
+
+    internal static Sprite GetSprite()
+    {
+        if (sprite != null) return sprite;
+        sprite = StatusIconSprite.Solid("TCAS collision icon", StatusIconGeometry.Collision(),32,.32f,
+            new Vector2(.5f,.5f), new Color32(255,255,255,255), out texture);
         return sprite;
     }
 }

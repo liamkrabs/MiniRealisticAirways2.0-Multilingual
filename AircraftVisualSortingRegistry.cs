@@ -12,6 +12,7 @@ internal static class AircraftVisualSortingRegistry
 	private static readonly Dictionary<int, int> LayerBaseOrders = new Dictionary<int, int>();
 
 	private static readonly Dictionary<int, int> LayerNextOrders = new Dictionary<int, int>();
+	private static readonly Dictionary<int, int> LayerNextCruiseOrders = new Dictionary<int, int>();
 
 	private static readonly Comparison<AircraftVisualSortingController> SortComparison = CompareControllers;
 
@@ -51,6 +52,7 @@ internal static class AircraftVisualSortingRegistry
 		KnownControllers.Clear();
 		LayerBaseOrders.Clear();
 		LayerNextOrders.Clear();
+		LayerNextCruiseOrders.Clear();
 		nextStableSequence_ = 0L;
 	}
 
@@ -69,6 +71,7 @@ internal static class AircraftVisualSortingRegistry
 		RemoveDestroyedControllers();
 		LayerBaseOrders.Clear();
 		LayerNextOrders.Clear();
+		LayerNextCruiseOrders.Clear();
 		for (int i = 0; i < Controllers.Count; i++)
 		{
 			AircraftVisualSortingController controller = Controllers[i];
@@ -85,12 +88,14 @@ internal static class AircraftVisualSortingRegistry
 		{
 			AircraftVisualSortingController controller = Controllers[i];
 			int layerId = controller.SortingLayerId;
-			if (!LayerNextOrders.TryGetValue(layerId, out int nextOrder))
+			var orders = controller.IsCruising ? LayerNextCruiseOrders : LayerNextOrders;
+			int limit = controller.IsCruising ? FlightVisualOrder.Maximum : FlightVisualOrder.Corridor - 1;
+			if (!orders.TryGetValue(layerId, out int nextOrder))
 			{
-				nextOrder = LayerBaseOrders[layerId];
+				nextOrder = controller.IsCruising ? FlightVisualOrder.Corridor + 1 : LayerBaseOrders[layerId];
 			}
 			controller.ApplyRootOrder(nextOrder);
-			LayerNextOrders[layerId] = nextOrder >= FlightVisualOrder.Maximum ? FlightVisualOrder.Maximum : nextOrder + 1;
+			orders[layerId] = Math.Min(limit, nextOrder + 1);
 		}
 	}
 

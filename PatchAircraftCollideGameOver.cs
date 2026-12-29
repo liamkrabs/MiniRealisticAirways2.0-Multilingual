@@ -17,6 +17,8 @@ internal class PatchAircraftCollideGameOver
 		{
 			return true;
 		}
-		return aircraftAltitude.altitude_ == aircraftAltitude2.altitude_;
+		bool highA = CompanionMods.IsCruising(aircraft1);
+		bool highB = CompanionMods.IsCruising(aircraft2);
+		return highA == highB && (highA || aircraftAltitude.altitude_ == aircraftAltitude2.altitude_);
 	}
 }

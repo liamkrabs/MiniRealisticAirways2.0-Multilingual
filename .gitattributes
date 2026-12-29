@@ -27,3 +27,4 @@
 *.so binary
 *.dat binary
 *.x86_64 binary
+*.pcm binary

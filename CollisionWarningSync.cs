@@ -1,4 +1,4 @@
-using System.Collections;
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -7,42 +7,57 @@ namespace MiniRealisticAirways;
 // Own the lifetime of native red warning renderers; the stock material keeps its flash effect.
 internal static class CollisionWarningSync
 {
-    private static readonly System.Reflection.FieldInfo Warnings = AccessTools.Field(typeof(Aircraft), "TCASWarns");
-    private static readonly System.Reflection.FieldInfo Prefab = AccessTools.Field(typeof(Aircraft), "TCASPref");
-    private static readonly System.Reflection.FieldInfo Sprite = AccessTools.Field(typeof(VWIndicator), "SR");
-    private static readonly System.Reflection.FieldInfo Material = AccessTools.Field(typeof(VWIndicator), "mat");
+    // Bind once. Reading private fields through reflection on every scan and
+    // on each HUD update used to cost more than simple separation tests.
+    internal static readonly AccessTools.FieldRef<Aircraft, Dictionary<GameObject, VWIndicator>> Warnings =
+        AccessTools.FieldRefAccess<Aircraft, Dictionary<GameObject, VWIndicator>>("TCASWarns");
+    private static readonly AccessTools.FieldRef<Aircraft, GameObject> Prefab =
+        AccessTools.FieldRefAccess<Aircraft, GameObject>("TCASPref");
+    private static readonly AccessTools.FieldRef<VWIndicator, SpriteRenderer> Sprite =
+        AccessTools.FieldRefAccess<VWIndicator, SpriteRenderer>("SR");
+    private static readonly AccessTools.FieldRef<VWIndicator, Material> Material =
+        AccessTools.FieldRefAccess<VWIndicator, Material>("mat");
     internal static bool Creating { get; private set; }
 
     internal static void Ensure(Aircraft aircraft, GameObject source)
     {
         if (aircraft == null || source == null || source.GetComponent<Collider2D>() == null
-            || Prefab?.GetValue(aircraft) is not GameObject prefab || prefab == null || aircraft.Panel == null) return;
-        if (Warnings.GetValue(aircraft) is not IDictionary warnings) return;
-        if (warnings.Contains(source) && (warnings[source] is not VWIndicator existing || existing == null)) warnings.Remove(source);
-        if (!warnings.Contains(source))
+            || Prefab(aircraft) == null || aircraft.Panel == null) return;
+        var warnings = Warnings(aircraft);
+        if (warnings == null) return;
+        if (!warnings.TryGetValue(source, out var indicator) || indicator == null)
         {
+            warnings.Remove(source);
             Creating = true;
             // Observe already played the warning audio; do not play it a second time here.
             try { aircraft.EnableVisualWarning(source, false); }
             finally { Creating = false; }
+            if (!warnings.TryGetValue(source, out indicator) || indicator == null) return;
         }
-        if (warnings[source] is not VWIndicator indicator || indicator == null) return;
         var marker = indicator.GetComponent<ManagedCollisionWarning>();
         if (marker == null) marker = indicator.gameObject.AddComponent<ManagedCollisionWarning>();
-        marker.Owner = aircraft; marker.Source = source; marker.Renderer = Sprite.GetValue(indicator) as SpriteRenderer;
+        marker.Owner = aircraft; marker.Source = source; marker.Renderer = Sprite(indicator);
         Refresh(indicator);
     }
 
     internal static bool Refresh(VWIndicator indicator)
     {
+        return Refresh(indicator, out _);
+    }
+
+    private static bool Refresh(VWIndicator indicator, out bool visible)
+    {
+        visible = false;
         var marker = indicator.GetComponent<ManagedCollisionWarning>();
         if (marker == null) return false;
         bool active = SafetyDirector.CollisionSourceActive(marker.Owner, marker.Source);
         if (marker.Renderer != null)
         {
-            marker.Renderer.gameObject.SetActive(active);
+            var icon = marker.Renderer.gameObject;
+            if (icon.activeSelf != active) icon.SetActive(active);
+            visible = active && marker.Renderer.enabled && icon.activeInHierarchy;
             if (active && marker.Source.GetComponent<Collider2D>() is Collider2D collider
-                && Material.GetValue(indicator) is Material material && material.HasProperty("_Rotation"))
+                && Material(indicator) is Material material && material.HasProperty("_Rotation"))
             {
                 Vector2 origin = indicator.transform.position;
                 Vector2 direction = collider.ClosestPoint(origin) - origin;
@@ -55,15 +70,13 @@ internal static class CollisionWarningSync
 
     internal static bool Visible(Aircraft aircraft)
     {
-        if (aircraft == null || Warnings.GetValue(aircraft) is not IDictionary warnings) return false;
+        if (aircraft == null) return false;
+        var warnings = Warnings(aircraft);
+        if (warnings == null || warnings.Count == 0) return false;
         bool visible = false;
-        foreach (var value in warnings.Values)
+        foreach (var indicator in warnings.Values)
         {
-            if (value is not VWIndicator indicator || indicator == null) continue;
-            Refresh(indicator);
-            if (indicator.GetComponent<ManagedCollisionWarning>() is ManagedCollisionWarning marker
-                && SafetyDirector.CollisionSourceActive(aircraft, marker.Source) && marker.Renderer != null
-                && marker.Renderer.enabled && marker.Renderer.gameObject.activeInHierarchy) visible = true;
+            if (indicator != null && Refresh(indicator, out bool shown)) visible |= shown;
         }
         return visible;
     }
@@ -71,7 +84,8 @@ internal static class CollisionWarningSync
     internal static void Clear(Aircraft aircraft, GameObject source)
     {
         if (aircraft == null || ReferenceEquals(source, null) || SafetyDirector.CollisionSourceActive(aircraft, source)) return;
-        if (Warnings.GetValue(aircraft) is IDictionary warnings && warnings[source] is VWIndicator indicator && indicator != null)
+        var warnings = Warnings(aircraft);
+        if (warnings != null && warnings.TryGetValue(source, out var indicator) && indicator != null)
         {
             var marker = indicator.GetComponent<ManagedCollisionWarning>();
             if (marker?.Renderer != null) marker.Renderer.gameObject.SetActive(false);

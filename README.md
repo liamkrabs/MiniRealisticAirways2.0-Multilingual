@@ -17,23 +17,22 @@ Adds realistic air traffic control mechanics and 15-language support to the Mini
 
 ## Installation
 
-> Requires the Steam Mod branch of **Mini Airways**.
+> Requires the Steam `mod_feat` branch of **Mini Airways** and **BepInEx 5**.
 
-1. Download the latest release from the [Releases](https://github.com/liamkrabs/MiniRealisticAirways2.0-Multilingual/releases/) page.
-2. Exit the game, extract the archive, and merge the `BepInEx` folder into your game's root directory (or replace `BepInEx/plugins/MiniRealisticAirways.dll`, keeping any backup outside `plugins`).
-3. Launch the game. Toggle **Wind**, **Events**, and **TCAS & GPWS** anytime in **Options** (or via launch flags `-disableWind`, `-disableEvents`, `-disableTCAS`).
+1. If **Realistic** is on the mode screen, select it to play. To use these rules elsewhere, turn on **Realism in other modes** in **Options** before starting a new game.
+2. To install or update manually, download [MiniRealisticAirways-2.0.7.zip](https://github.com/liamkrabs/MiniRealisticAirways2.0-Multilingual/releases/download/v2.0.7/MiniRealisticAirways-2.0.7.zip). Exit the game and merge the `BepInEx` folder into your game directory. Keep only one `MiniRealisticAirways.dll` in `BepInEx/plugins/`.
+3. Toggle **Wind**, **Events** and **TCAS & GPWS** in **Options**, or use `-disableWind`, `-disableEvents` or `-disableTCAS` at launch.
 
 ## Gameplay
 
-- **Altitude**: Three levels (**Low**, **Normal**, **High**). Arrivals enter at High and land at Low; departures take off at Low and exit at Normal or High. High-altitude flights clear red terrain (yellow restricted zones still apply).
-  - Default controls: **`W` / `S`** or **mouse wheel** on an aircraft or waypoint (supports queuing levels and presetting during takeoff roll or pause).
-- **Speed**: Three levels (**Slow**, **Normal**, **Fast**). Light aircraft max out at Normal and must land at Slow; Medium and Heavy aircraft land at Slow or Normal. Touching down too high or too fast triggers a go-around.
-  - Default controls: **`D` / `A`** on an aircraft or waypoint.
-- **Aircraft Types & Fuel**: Light (3 days fuel, 50% faster turns), Medium (3.5 days), and Heavy (4 days). The fuel-can icon blinks at ≤40% and flashes faster at ≤20%; running out of fuel ends the game.
-- **TCAS & GPWS**: Predicts traffic and terrain conflicts 12 in-game seconds ahead and issues automatic avoidance climbs/descents; manual altitude input takes over immediately.
-- **Wind**: Displayed in the top-left corner. Tailwinds significantly increase rejected takeoff and go-around probabilities (crosswinds ≤90° have no penalty; lighter planes are more sensitive).
-- **Rare Events** (~every 6 days): Emergency low-fuel diversions, runway closures, storm weather cells, and engine-failure return-to-field emergencies.
-- **QoL & Controls**: Press **`Tab`** to toggle aircraft detail labels; press **`Space`** while placing or hovering over any waypoint (or corridor segment) to rename it. All keybinds are customizable in **Options**, and full rules are available in the in-game manual.
+- **Altitude & speed** · The arrows below each aircraft show altitude on the left and speed on the right. Point at an aircraft or waypoint and use **`W` / `S`** or the **mouse wheel** for altitude and **`D` / `A`** for speed. Press **`Tab`** for details. High altitude clears red terrain, but yellow restricted zones still apply.
+- **Takeoff & landing** · Set heading, altitude and speed during the takeoff roll. Departures must reach Normal or High altitude to exit. Arrivals start at High. Drag them onto a runway to start descending. They’ll go around if they’re too high or too fast at touchdown.
+- **Aircraft types** · Light aircraft turn 50% faster, top out at Normal speed and must land at Slow. Medium and Heavy aircraft can also land at Normal speed. All aircraft must be at Low altitude to land.
+- **Fuel** · A full tank lasts 3, 3.5 or 4 days for Light, Medium or Heavy aircraft. The fuel icon turns orange at 40%. At 5%, the aircraft and its frame flash red. At 0%, you have 9 to 12 game seconds to touch down, depending on aircraft type.
+- **Emergencies** · Look for **EM** (emergency), **FU** (low fuel) or **EG** (engine failure) at the upper left of the aircraft. Give these flights priority. Where stopovers are available, outbound and transit flights with **FU** can land, refuel and depart again.
+- **Wind & runways** · Check the wind arrow at the top left of the screen. Tailwinds increase the risk of a rejected takeoff or go-around. Emergency flights and aircraft with 20% fuel or less can use a normally restricted runway direction. Avoid storm cells. Runways closed by an incident or high tide remain off limits.
+- **TCAS & GPWS** · These systems look 12 game seconds ahead for traffic and terrain conflicts. Change altitude manually to take over. Aircraft cruising in an air corridor share one level. Separate them by speed or route and preset their exit altitude with **`W` / `S`**.
+- **Waypoints** · Press **`Space`** while placing or hovering over a waypoint or corridor segment to name it. Customize the controls in **Options** and see the in-game manual for the full rules.
 
 ## Credits
 
@@ -53,21 +52,22 @@ Adds realistic air traffic control mechanics and 15-language support to the Mini
 
 ### 安装
 
-1. 前往 [Releases](https://github.com/liamkrabs/MiniRealisticAirways2.0-Multilingual/releases/) 页面下载最新版 Mod。
-2. 退出游戏，解压压缩包并将 `BepInEx` 文件夹合并到游戏根目录（或直接替换 `BepInEx/plugins/MiniRealisticAirways.dll`，旧文件备份请放在 `plugins` 目录之外）。
-3. 启动游戏即可游玩。可在 **选项** 中随时开关 **风向影响**、**特情** 与 **TCAS 与 GPWS**（也可使用启动参数 `-disableWind`、`-disableEvents`、`-disableTCAS`）。
+> 需要 Steam 版《迷你空管》的 `mod_feat` 分支和 **BepInEx 5**。
+
+1. 模式选择页已有 **拟真** 时，直接选择即可游玩。想在其他模式中使用同一套规则，可在 **选项** 中打开 **在其他模式中启用拟真**，新开一局后生效。
+2. 手动安装或更新时，下载 [MiniRealisticAirways-2.0.7.zip](https://github.com/liamkrabs/MiniRealisticAirways2.0-Multilingual/releases/download/v2.0.7/MiniRealisticAirways-2.0.7.zip)。退出游戏，将压缩包里的 `BepInEx` 文件夹合并到游戏根目录。`BepInEx/plugins/` 中只保留一份 `MiniRealisticAirways.dll`。
+3. 可在 **选项** 中开关 **风向影响**、**特情** 和 **TCAS 与 GPWS**，也可用启动参数 `-disableWind`、`-disableEvents`、`-disableTCAS` 关闭。
 
 ### 玩法介绍
 
-- **高度系统**：分为 **低 / 中 / 高** 三档。进场飞机默认高空进场、仅低空可降落；离场飞机低空起飞、需中空或高空离开离场点。高空可越过红色地形（黄色禁飞区仍生效）。
-  - 默认按键：指向或指挥飞机/航点时按 **`W` / `S`** 或 **滚动滚轮**（支持连按跨级、滑跑或暂停时预设）。
-- **速度系统**：分为 **慢 / 中 / 快** 三档。轻型机最高中速且仅慢速可降落，中/重型机需慢速或中速降落；接地前高度或速度不达标会自动复飞。
-  - 默认按键：指向或指挥飞机/航点时按 **`D` / `A`**。
-- **机型与燃油**：分为轻型（3 天油量、转向快 50%）、中型（3.5 天）、重型（4 天）。油桶图标在油量 ≤40% 时闪烁、≤20% 时加速闪烁，耗尽即结束游戏。
-- **TCAS 与 GPWS**：提前 12 个游戏秒预测空中冲突与撞山风险并自动避让，手动调高度即可随时接管。
-- **风向系统**：左上角显示实时风向。顺风会显著提高中断起飞与复飞概率（90° 及以下侧风无影响，轻型机受影响更明显）。
-- **随机特情**（平均每 6 天触发一次）：低油量紧急备降、跑道临时关闭、恶劣天气区（闯入计禁飞区违规）、离场单发失效返场。
-- **实用交互**：按 **`Tab`** 隐藏/显示飞机下方详情文字；放置或悬停在任意航点（或空中走廊分段）上按 **`Space`** 即可改名。全部键位均可在选项中自定义，详细规则内置于游戏手册。
+- **高度与速度** · 飞机左下角的箭头表示高度，右下角表示速度。指向飞机或航点，用 **`W` / `S`** 或 **滚轮** 调整高度，用 **`D` / `A`** 调整速度。按 **`Tab`** 查看详情。高空可飞越红色地形，黄色禁飞区仍须绕行。
+- **起飞与降落** · 起飞滑跑时就能预设航向、高度和速度，离场前须爬升至中空或高空。进场飞机默认在高空，拖向跑道即可自动下降。接地前仍然过高或过快，飞机就会复飞。
+- **机型** · 轻型机转向快 50%，最高中速，只能慢速降落。中型机和重型机也能以中速降落。所有飞机都须降至低空才能接地。
+- **燃油** · 轻、中、重型机满油分别可飞 3 天、3.5 天和 4 天。余油降至 40% 时油箱变橙，降至 5% 时机身和外框闪红。显示 0% 后还有 9 到 12 个游戏秒可以落地，具体取决于机型。
+- **飞机特情** · 飞机左上角的 **EM** 表示紧急情况，**FU** 表示燃油不足，**EG** 表示引擎故障。请优先安排这些航班降落。机场支持经停时，触发 **FU** 的离场或过境航班可以落地补给后再次起飞。
+- **风向与跑道** · 屏幕左上角显示风向。顺风会增加中断起飞和复飞的概率。特情航班和余油不超过 20% 的飞机可以使用平时受限的跑道方向，遇到恶劣天气须绕行，临时关闭或因涨潮停用的跑道仍无法使用。
+- **TCAS 与 GPWS** · 提前 12 个游戏秒预测空中冲突和撞山风险，手动调整高度即可接管。空中走廊内的巡航飞机共用同一高度层，需靠调速或改航保持间距。按 **`W` / `S`** 可预设出廊高度。
+- **航点命名** · 放置或指向航点、走廊分段时按 **`Space`** 即可改名。可在 **选项** 中自定义按键，完整规则见游戏内手册。
 
 ### 致谢
 

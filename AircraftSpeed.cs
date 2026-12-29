@@ -14,8 +14,6 @@ public class AircraftSpeed : Speed
 
 	private AircraftSpeedGauge speedGauge_;
 
-	private bool transitioning_ = false;
-
 	private Camera mainCamera_;
 
 	private bool flightStateInitialized_;
@@ -66,7 +64,6 @@ public class AircraftSpeed : Speed
 		float target = Speed.ToGameSpeed(level);
 		if (aircraft_.targetSpeed == target) return true;
 		aircraft_.targetSpeed = target;
-		if (!transitioning_) StartCoroutine(SpeedTransitionCoroutine(target));
 		return true;
 	}
 
@@ -100,42 +97,6 @@ public class AircraftSpeed : Speed
 		}
 		float num = Math.Abs(aircraft_.speed - targetSpeed);
 		return num > 2f;
-	}
-
-	private IEnumerator SpeedTransitionCoroutine(float targetSpeed)
-	{
-		transitioning_ = true;
-		IEnumerator blink = null;
-		try
-		{
-			while (this != null && aircraft_ != null && speedGauge_ != null)
-			{
-				if (!speedGauge_.TryInitialize())
-				{
-					if (speedGauge_.InitializationFailed()) yield break;
-					yield return FixedStep;
-					continue;
-				}
-				targetSpeed = aircraft_.targetSpeed;
-				if (!InTransition(targetSpeed))
-				{
-					speedGauge_.UpdateGauge(GetSpeed());
-					yield break;
-				}
-				blink = speedGauge_.GetTransitioningCoroutine(GetSpeed(), Speed.ToModSpeed(targetSpeed));
-				if (blink != null) StartCoroutine(blink);
-				// 目标被取消时立即结束旧闪烁，下一轮采用新目标。
-				while (aircraft_ != null && speedGauge_ != null && aircraft_.targetSpeed == targetSpeed && InTransition(targetSpeed))
-					yield return FixedStep;
-				if (blink != null) StopCoroutine(blink);
-				blink = null;
-			}
-		}
-		finally
-		{
-			if (this != null && blink != null) StopCoroutine(blink);
-			transitioning_ = false;
-		}
 	}
 
 	public IEnumerator EnableSpeedGauge(SpeedLevel speed = SpeedLevel.Normal)
@@ -216,6 +177,5 @@ public class AircraftSpeed : Speed
 		StopAllCoroutines();
 		speedGauge_ = null;
 		aircraft_ = null;
-		transitioning_ = false;
 	}
 }

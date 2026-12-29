@@ -34,88 +34,83 @@ public class AircraftType : BaseAircraftType
 
 	private bool hasAppliedScale_;
 
+	private bool fuelStarted_;
+	private bool emergencyVisible_;
+	private IncidentKind kind_;
+	private FuelClock fuelClock_;
+	private bool fuelCritical_;
+	private Coroutine emergencyFlash_;
+	private static readonly Color Amber = new Color(1f, .55f, .08f);
+	// The original TMP material expects linear vertex colours.
+	private static readonly Color AmberText = Amber.linear;
+
+	internal void StartFuel()
+	{
+		if (fuelStarted_) return;
+		fuelStarted_ = true;
+		StartCoroutine(FuelManagementCoroutine());
+	}
+
+	private bool ShowIncident => fuelCritical_ || kind_ != IncidentKind.None;
+
+	internal void RefreshIncident()
+	{
+		if (aircraft_ == null || !AircraftState.GetAircraftState(aircraft_, out var state)) return;
+		kind_ = state.incident;
+		// A new incident can cap the fuel between ticks. Re-anchor once at
+		// that instant, never on an ordinary HUD refresh or a percentage drop.
+		if (percentFuelLeft_ < 0) fuelClock_ = default;
+		else if (!fuelClock_.Running || fuelClock_.Percent != percentFuelLeft_)
+			fuelClock_.Set(percentFuelLeft_, GetFuelTime(), Time.timeAsDouble);
+		fuelCritical_ = IncidentRules.CriticalFuel(percentFuelLeft_);
+		if (fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
+		{
+			var slot = fuelGauge_.spriteRenderer_;
+			if (kind_ == IncidentKind.Engine || MiniAirways.Presentation.AircraftLabels.EngineLoss(aircraft_))
+			{
+				slot.sprite = EngineIndicator.GetSprite();
+				slot.color = Color.white; // The engine asset is red at every fuel level.
+				slot.enabled = !IsTouchedDown();
+			}
+			else if (percentFuelLeft_ >= 0)
+			{
+				slot.color = fuelCritical_ ? Color.red :
+					percentFuelLeft_ <= LOW_FUEL_WARNING_PERCENT ? Amber : Color.white;
+				var frame = FuelGaugeTextures.GetSprite(percentFuelLeft_);
+				if (frame != null) slot.sprite = frame;
+			}
+		}
+		if (!fuelCritical_ || IsTouchedDown()) StopEmergencyFlash();
+		if (!ShowIncident || IsTouchedDown()) return;
+		emergencyVisible_ = true;
+		SetIncidentLabel();
+		if (fuelCritical_ && emergencyFlash_ == null)
+			emergencyFlash_ = StartCoroutine(EmergencyCoroutine(aircraft_));
+	}
+
 	public IEnumerator FuelManagementCoroutine()
 	{
-		while (aircraft_ == null && this != null)
-		{
-			yield return new WaitForFixedUpdate();
-		}
-		if (aircraft_ == null)
-		{
-			yield break;
-		}
-		fuelGauge_ = aircraft_.GetComponent<FuelGauge>();
-		if (fuelGauge_ == null)
-		{
-			fuelGauge_ = aircraft_.gameObject.AddComponent<FuelGauge>();
-		}
+		while (aircraft_ == null && this != null) yield return new WaitForFixedUpdate();
+		if (aircraft_ == null) yield break;
+		fuelGauge_ = aircraft_.GetComponent<FuelGauge>() ?? aircraft_.gameObject.AddComponent<FuelGauge>();
 		fuelGauge_.aircraft_ = aircraft_;
-		IEnumerator blinkCoroutine = null;
-		IEnumerator emergencyCoroutine = null;
-		float fuelOutTime = GetFuelTime();
-		WaitForSeconds fuelTickDelay = new WaitForSeconds(Mathf.Max(0.01f, fuelOutTime / 100f));
-		while (aircraft_ != null && percentFuelLeft_ >= 0)
+		RefreshIncident();
+		while (aircraft_ != null && !IsTouchedDown() && fuelClock_.Running)
 		{
-			if (percentFuelLeft_ <= LOW_FUEL_WARNING_PERCENT && blinkCoroutine == null && fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
+			double delay = fuelClock_.NextChange - Time.timeAsDouble;
+			if (delay > 0) yield return new WaitForSeconds((float)delay);
+			else yield return null;
+			if (aircraft_ == null || IsTouchedDown() || !fuelClock_.Running) yield break;
+			bool exhausted = fuelClock_.Advance(Time.timeAsDouble);
+			percentFuelLeft_ = fuelClock_.Percent;
+			if (exhausted)
 			{
-				blinkCoroutine = Animation.BlinkCoroutine(fuelGauge_.spriteRenderer_);
-				StartCoroutine(blinkCoroutine);
-				Plugin.LogDebug("Fuel is low, started blinkCoroutine.");
+				if (LevelManager.Instance != null) FuelFailure.End(aircraft_);
+				yield break;
 			}
-			if (percentFuelLeft_ <= 20 && blinkCoroutine != null && emergencyCoroutine == null && fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
-			{
-				if (blinkCoroutine != null)
-				{
-					StopCoroutine(blinkCoroutine);
-				}
-				blinkCoroutine = Animation.BlinkFastCoroutine(fuelGauge_.spriteRenderer_);
-				StartCoroutine(blinkCoroutine);
-				emergencyCoroutine = EmergencyCoroutine(aircraft_);
-				StartCoroutine(emergencyCoroutine);
-				Plugin.LogDebug("Fuel is super low, started emergencyCoroutine.");
-			}
-			if (percentFuelLeft_ >= 0 && fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null && FuelGaugeTextures.fuelTextures_ != null && FuelGaugeTextures.fuelTextures_.Count > percentFuelLeft_)
-			{
-				Sprite fuelSprite = FuelGaugeTextures.GetSprite(percentFuelLeft_);
-				if (fuelSprite != null)
-				{
-					fuelGauge_.spriteRenderer_.sprite = fuelSprite;
-				}
-			}
-			yield return fuelTickDelay;
-			if (percentFuelLeft_ == 0) break;
-			percentFuelLeft_--;
-		}
-		if (blinkCoroutine != null)
-		{
-			StopCoroutine(blinkCoroutine);
-			if (fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
-			{
-				fuelGauge_.spriteRenderer_.enabled = true;
-			}
-		}
-		if (emergencyCoroutine != null)
-		{
-			StopCoroutine(emergencyCoroutine);
-		}
-		if (aircraft_ != null && !IsTouchedDown() && LevelManager.Instance != null)
-		{
-			LevelManager.Instance.CrashGameOver(aircraft_, null);
+			RefreshIncident();
 		}
 	}
-
-	public IEnumerator DisableFuelGaugeCoroutine()
-	{
-		while (aircraft_ != null && (fuelGauge_ == null || fuelGauge_.spriteRenderer_ == null))
-		{
-			yield return new WaitForFixedUpdate();
-		}
-		if (aircraft_ != null && fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
-		{
-			fuelGauge_.spriteRenderer_.enabled = false;
-		}
-	}
-
 
 	public bool IsTakingOff()
 	{
@@ -178,39 +173,62 @@ public class AircraftType : BaseAircraftType
 		}
 	}
 
+	private IncidentLabel incidentLabel_;
+
+	private void SetIncidentLabel()
+	{
+		// Keep the native event text. The gauge and critical fuel flash still run.
+		if (FlightIncidents.IsScripted(aircraft_)) return;
+		if (incidentLabel_ == null)
+		{
+			if (aircraft_.callsignStatText == null || aircraft_.callsignText == null) return;
+			incidentLabel_ = new IncidentLabel(aircraft_.callsignStatText);
+		}
+		bool engine = kind_ == IncidentKind.Engine;
+		string code = engine ? "EG" : kind_ == IncidentKind.Emergency || aircraft_.isEmergency ? "EM" : "FU";
+		incidentLabel_.Show(code, code == "FU" && !fuelCritical_ ? AmberText : Color.red);
+	}
+
+	private void LateUpdate()
+	{
+		if (!emergencyVisible_ || aircraft_ == null) return;
+		if (!IsTouchedDown() && ShowIncident) { SetIncidentLabel(); return; }
+		emergencyVisible_ = false;
+		StopEmergencyFlash();
+		incidentLabel_?.Restore();
+		incidentLabel_ = null;
+	}
+
+	private void StopEmergencyFlash()
+	{
+		if (emergencyFlash_ == null) return;
+		StopCoroutine(emergencyFlash_);
+		emergencyFlash_ = null;
+		emergencyAPTint_?.Restore();
+		emergencyPanelTint_?.Restore();
+	}
+
 	private IEnumerator EmergencyCoroutine(Aircraft aircraft)
 	{
-		if (aircraft == null || aircraft.AP == null || aircraft.Panel == null)
-		{
-			yield break;
-		}
-		Renderer apRenderer = aircraft.AP.GetComponent<Renderer>();
-		Renderer panelRenderer = aircraft.Panel.GetComponent<Renderer>();
-		if (apRenderer == null || panelRenderer == null)
-		{
-			yield break;
-		}
+		if (aircraft == null || aircraft.AP == null || aircraft.Panel == null) yield break;
+		var apRenderer = aircraft.AP.GetComponent<Renderer>();
+		var panelRenderer = aircraft.Panel.GetComponent<Renderer>();
+		if (apRenderer == null || panelRenderer == null) yield break;
 		emergencyAPTint_ = new RendererTint(apRenderer);
 		emergencyPanelTint_ = new RendererTint(panelRenderer);
-		if (aircraft.callsignStatText != null)
-		{
-			aircraft.callsignStatText.gameObject.SetActive(value: true);
-			aircraft.callsignStatText.text = "EM";
-			aircraft.callsignStatText.color = Color.red;
-		}
-		while (aircraft != null && this != null)
+		var halfCycle = new WaitForSecondsRealtime(.2f);
+		while (aircraft != null && !IsTouchedDown() && fuelCritical_)
 		{
 			emergencyAPTint_.Set(Color.red);
 			emergencyPanelTint_.Set(Color.red);
-			yield return new WaitForSecondsRealtime(0.2f);
-			if (aircraft == null)
-			{
-				yield break;
-			}
+			yield return halfCycle;
 			emergencyAPTint_.Restore();
 			emergencyPanelTint_.Restore();
-			yield return new WaitForSecondsRealtime(0.2f);
+			yield return halfCycle;
 		}
+		emergencyAPTint_.Restore();
+		emergencyPanelTint_.Restore();
+		emergencyFlash_ = null;
 	}
 
 	private float TakeoffLandingProgress()
@@ -310,6 +328,7 @@ public class AircraftType : BaseAircraftType
 	private void OnDestroy()
 	{
 		StopAllCoroutines();
+		incidentLabel_?.Restore();
 		emergencyAPTint_?.Restore();
 		emergencyPanelTint_?.Restore();
 	}
@@ -334,9 +353,9 @@ public class AircraftType : BaseAircraftType
 			return;
 		}
 		UpdateSize();
-		if (AircraftState.DisableStateOnTouchedDown(aircraft_) && fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
+		if (fuelGauge_ != null && fuelGauge_.spriteRenderer_ != null)
 		{
-			fuelGauge_.spriteRenderer_.enabled = false;
+			fuelGauge_.spriteRenderer_.enabled = !IsTouchedDown() && (kind_ == IncidentKind.Engine || percentFuelLeft_ >= 0);
 		}
 	}
 }

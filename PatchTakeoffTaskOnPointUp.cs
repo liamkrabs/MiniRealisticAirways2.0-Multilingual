@@ -64,7 +64,9 @@ internal class PatchTakeoffTaskOnPointUp
 			return true;
 		}
 		Runway runway = runwayRef.runway;
-		if (RunwayClose.IsRunwayClosed(runway))
+		if (runway != null && (EmergencyRunways.Closed(runway) ||
+			((runway.TakeoffEnd != null && TakeoffTask.CurrentCommandingTakeoffPoint == runway.TakeoffEnd.gameObject
+				? runway.DisableTakeoffEnd : runway.DisableTakeoffStart) && !EmergencyRunways.Reserved(task))))
 		{
 			Plugin.Log?.LogInfo("Rejected due to runway closed event.");
 			RejectTakeoff(ref __instance);

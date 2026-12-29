@@ -14,6 +14,7 @@ internal class PatchOnPointUp
 
 	private static void Postfix(bool external, Aircraft __instance, float __state)
 	{
+		if (FlightSession.Running && __instance != null) SafetyDirector.InvalidatePath(__instance);
 		TargetSpeedProtection.Restore(__instance, __state);
 	}
 

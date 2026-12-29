@@ -11,8 +11,12 @@ internal class PatchOnTriggerEnter2D
 
 	private static readonly int AircraftSafetyLayer = LayerMask.NameToLayer("AircraftSafety");
 
-	private static bool Prefix(Collider2D other, ref bool ___mainMenuMode, ref ColorCode.Option ___colorCode, ref ShapeCode.Option ___shapeCode, ref Aircraft __instance, ref bool ___reachExit)
+	// HarmonyX can run later prefixes after another owner has already
+	// resolved the call. Keep its result, including a pre-descent alert.
+	[HarmonyAfter(BaseModIdentity.PluginId, BaseModIdentity.PreviousId)]
+	private static bool Prefix(bool __runOriginal, Collider2D other, ref bool ___mainMenuMode, ref ColorCode.Option ___colorCode, ref ShapeCode.Option ___shapeCode, ref Aircraft __instance, ref bool ___reachExit)
 	{
+		if (!__runOriginal) return false;
 		if (!FlightSession.Enabled) return true;
 		if (other == null || __instance == null || ___mainMenuMode || !other.CompareTag("CollideCheck"))
 		{

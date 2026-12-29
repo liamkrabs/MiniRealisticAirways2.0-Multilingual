@@ -25,7 +25,7 @@ internal static class HudLayoutProfiles
 
 	private static readonly Tuning Default = new Tuning(0.28f, 1f);
 
-	// Share aircraft HUD dimensions; do not shrink waypoint labels per locale.
+	// Keep waypoint label dimensions stable across locales.
 	internal const float TextFontSize = HudVisualMetrics.FontSize;
 	internal const float TextBlockGap = HudVisualMetrics.BlockGap;
 	// 所有布局距离均使用航点局部单位；文字与方块共同继承父级变换。

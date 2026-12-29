@@ -21,7 +21,7 @@ internal static class TerrainForecast
     {
         float velocity = aircraft.speed * Aircraft.SpeedScale / Time.fixedDeltaTime;
         if (!(velocity > 0f)) return false;
-        float reach = velocity * LookAhead + Radius(aircraft) + 0.01f;
+        float reach = Mathf.Max(velocity, aircraft.targetSpeed * Aircraft.SpeedScale / Time.fixedDeltaTime) * LookAhead + Radius(aircraft) + 0.01f;
         int count = Physics2D.OverlapCircleNonAlloc(aircraft.transform.position, reach, Nearby, TerrainMask);
         bool possible = count == Nearby.Length;
         for (int i = 0; i < count; i++)
@@ -39,7 +39,9 @@ internal static class TerrainForecast
         if (aircraft == null || aircraft.OnTheGround || path == null || path.Count == 0
             || !AircraftState.GetAircraftState(aircraft, out var state) || state.aircraftAltitude_ == null) return false;
         var altitude = state.aircraftAltitude_;
-        if (!altitude.CanReceiveAltitudeCommand || altitude.IsLanding() || CompanionMods.AboveTerrain(aircraft)) return false;
+        var corridor = CorridorForecast.For(aircraft);
+        if (!altitude.CanReceiveAltitudeCommand || altitude.IsLanding() ||
+            (corridor?.Covers(LookAhead) ?? CompanionMods.AboveTerrain(aircraft))) return false;
         float velocity = aircraft.speed * Aircraft.SpeedScale / Time.fixedDeltaTime;
         if (velocity <= 0f) return false;
         float radius = Radius(aircraft);
@@ -51,6 +53,7 @@ internal static class TerrainForecast
             float distance = delta.magnitude;
             if (distance <= 0.0001f) continue;
             Vector2 direction = delta.normalized;
+            if (corridor != null) velocity = distance / (Time.fixedDeltaTime * 10f);
             // Landing/route polylines can have long edges. Split by time so a descent
             // inside the same terrain area cannot be hidden by a safe first hit.
             while (distance > 0.0001f && elapsed < LookAhead)
@@ -64,7 +67,7 @@ internal static class TerrainForecast
                     var hit = hits[i];
                     if (hit.collider == null || hit.collider.GetComponent<AircraftRef>() != null) continue;
                     float hitTime = elapsed + hit.distance / velocity;
-                    if (altitude.PredictAltitude(hitTime) < AltitudeLevel.High)
+                    if (corridor?.Protected(hitTime) != true && altitude.PredictAltitude(hitTime) < AltitudeLevel.High)
                     {
                         terrain = hit.collider;
                         return true;

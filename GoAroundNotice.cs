@@ -61,7 +61,7 @@ internal sealed class GoAroundNotice : MonoBehaviour
         // Departures have no fuel gauge. Reserve its normal world-sized canvas
         // so traffic warnings are still visible at the same HUD corner.
         var bounds = fuel != null && fuel.sprite != null ? fuel.bounds
-            : new Bounds(icon.transform.parent.TransformPoint(new Vector3(1f, 1f, -5f))
+            : new Bounds(icon.transform.parent.TransformPoint(new Vector3(1.05f, .50f, -5f))
                 + new Vector3(0.175f, 0.175f, 0f), new Vector3(0.35f, 0.35f, 0f));
         float size = bounds.size.y;
         float unit = Mathf.Max(sprite.bounds.size.x, sprite.bounds.size.y);
@@ -79,20 +79,9 @@ internal sealed class GoAroundNotice : MonoBehaviour
         if (ownedSprite != null) Destroy(ownedSprite);
         if (ownedTexture != null) Destroy(ownedTexture);
         ownedReason = reason;
-        const int size = 32;
-        ownedTexture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        ownedTexture.name = reason == GoAroundReason.RunwayClosed ? "Go-around runway closed" : "Go-around runway traffic";
-        var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
-        {
-            int mirrored = x < 16 ? x : 31 - x;
-            bool drawn = reason == GoAroundReason.RunwayClosed
-                ? x >= 3 && x < 29 && y >= 3 && y < 29 && (System.Math.Abs(x - y) <= 2 || System.Math.Abs(x + y - 31) <= 2)
-                : mirrored >= 3 && mirrored <= 14 && (System.Math.Abs(y - 16) <= 1 || (mirrored >= 9 && System.Math.Abs(y - 16) <= 14 - mirrored));
-            pixels[y * size + x] = drawn ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
-        }
-        ownedTexture.SetPixels32(pixels); ownedTexture.Apply(false, true);
-        ownedSprite = Sprite.Create(ownedTexture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        bool closed = reason == GoAroundReason.RunwayClosed;
+        ownedSprite = StatusIconSprite.Solid(closed ? "Go-around runway closed" : "Go-around runway traffic",
+            StatusIconGeometry.Runway(closed),32,.32f,new Vector2(.5f,.5f),new Color32(255,255,255,255),out ownedTexture);
         return ownedSprite;
     }
 

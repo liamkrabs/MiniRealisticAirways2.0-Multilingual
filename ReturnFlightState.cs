@@ -5,12 +5,12 @@ namespace MiniRealisticAirways;
 // CreateInboundAircraft 返回后、Aircraft.Start 前挂载；一次提交所有继承状态。
 internal sealed class ReturnFlightState : MonoBehaviour
 {
-	internal Weight Weight;
-	internal AltitudeLevel Altitude;
-	internal AltitudeLevel TargetAltitude;
-	internal float Speed;
-	internal float TargetSpeed;
-	internal string CallSign;
+	internal Weight Weight = default;
+	internal AltitudeLevel Altitude = default;
+	internal AltitudeLevel TargetAltitude = default;
+	internal float Speed = default;
+	internal float TargetSpeed = default;
+	internal string CallSign = default;
 
 	internal void Apply(AircraftState state)
 	{

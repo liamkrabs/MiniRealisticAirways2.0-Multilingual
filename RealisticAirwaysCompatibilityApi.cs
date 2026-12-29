@@ -26,6 +26,31 @@ public static class RealisticAirwaysCompatibilityApi
 
 	public static bool IsFlightInputBlocked => IsEditingInput || (FlightSession.Enabled && FlightBindings.ShortcutPressed());
 
+	/// <summary>Optional keyboard arbitration for installations without the Base Mod.</summary>
+	public static void RegisterVoiceKey(System.Func<string> readKey, System.Func<bool> transmitting)
+	{
+		FlightBindings.ReadVoiceKey = readKey;
+		FlightBindings.Transmitting = transmitting;
+	}
+
+	public static bool UsesFlightKey(string key) => FlightBindings.UsesKey(key);
+
+	/// <summary>Includes station-keeping points, which do not derive from PlaceableWaypoint.</summary>
+	public static string GetWaypointName(Waypoint point, out bool displayed)
+	{
+		displayed = false;
+		if (!FlightSession.Running || point == null) return null;
+		var input = point.GetComponent<WaypointNameInput>();
+		if (input == null || !input.isActiveAndEnabled) return null;
+		displayed = input.Visible && (Plugin.showText_ || input.active);
+		return input.text;
+	}
+
+	/// <summary>Only a soft direction restriction can be waived. Always check the runway too.</summary>
+	public static bool CanUseRestrictedLanding(Aircraft aircraft) => FlightIncidents.Urgent(aircraft);
+
+	public static bool CanUseRestrictedTakeoff(TakeoffTask task) => EmergencyRunways.Reserved(task);
+
 	/// <summary>Call only after another navigation system accepts an aircraft.</summary>
 	public static void CancelLandingClearance(Aircraft aircraft) => LandingClearance.Cancel(aircraft);
 
@@ -42,7 +67,7 @@ public static class RealisticAirwaysCompatibilityApi
 
 	public static bool IsRunwayClosed(Runway runway)
 	{
-		return IsSessionEnabled && RunwayClose.IsRunwayClosed(runway);
+		return IsSessionEnabled && EmergencyRunways.Closed(runway);
 	}
 
 	public static bool TryGetClosedRunway(out Runway runway)

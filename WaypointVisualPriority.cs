@@ -22,7 +22,7 @@ internal sealed class WaypointVisualPriority : MonoBehaviour
         if (group == null) group = GetComponent<SortingGroup>() ?? gameObject.AddComponent<SortingGroup>();
         if (group.sortingLayerName != FlightVisualOrder.LayerName) group.sortingLayerName = FlightVisualOrder.LayerName;
         if (group.sortingOrder != NavigationOrder) group.sortingOrder = NavigationOrder;
-        group.sortAtRoot = true;
+        if (!group.sortAtRoot) group.sortAtRoot = true;
     }
 
     // LateUpdate also runs while paused and is independent of text-cache hits.

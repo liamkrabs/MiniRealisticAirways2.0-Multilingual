@@ -23,6 +23,24 @@ public abstract class Gauge : MonoBehaviour
 
 	protected List<SpriteRenderer> spriteRenderers_;
 
+	// External visibility commands must invalidate the next aircraft draw.
+	private bool drawn_;
+	private Vector3 drawnCenter_;
+	private float drawnWidth_;
+	private int drawnMask_;
+
+	protected bool NeedsDraw(Vector3 center, float width, int mask)
+	{
+		if (drawn_ && mask == drawnMask_ && Mathf.Abs(width - drawnWidth_) < .00001f
+			&& Mathf.Abs(center.x - drawnCenter_.x) < .00001f && Mathf.Abs(center.y - drawnCenter_.y) < .00001f)
+			return false;
+		drawn_ = true;
+		drawnCenter_ = center;
+		drawnWidth_ = width;
+		drawnMask_ = mask;
+		return true;
+	}
+
 	private InitializationState initializationState_;
 
 	private int initializationAttempts_;
@@ -43,6 +61,7 @@ public abstract class Gauge : MonoBehaviour
 
 	public void EnableSpriteRenderer(int count = 3)
 	{
+		drawn_ = false;
 		if (spriteRenderers_ == null)
 		{
 			return;
@@ -55,6 +74,7 @@ public abstract class Gauge : MonoBehaviour
 
 	public void DisableSpriteRenderer()
 	{
+		drawn_ = false;
 		if (spriteRenderers_ == null)
 		{
 			return;
@@ -86,8 +106,8 @@ public abstract class Gauge : MonoBehaviour
 		}
 		initializationAttempts_++;
 		initializationState_ = InitializationState.Initializing;
-		List<GameObject> createdGameObjects = new List<GameObject>(3);
-		List<SpriteRenderer> createdSpriteRenderers = new List<SpriteRenderer>(3);
+		List<GameObject> createdGameObjects = new List<GameObject>(SymbolCount);
+		List<SpriteRenderer> createdSpriteRenderers = new List<SpriteRenderer>(SymbolCount);
 		try
 		{
 			Sprite arrowSprite = AcquireSprite();
@@ -96,7 +116,7 @@ public abstract class Gauge : MonoBehaviour
 				MarkInitializationFailed("Gauge initialization skipped because the arrow texture is unavailable.");
 				return false;
 			}
-			for (int i = 0; i < 3; i++)
+			for (int i = 0; i < SymbolCount; i++)
 			{
 				GameObject gameObject = new GameObject();
 				createdGameObjects.Add(gameObject);
@@ -107,6 +127,7 @@ public abstract class Gauge : MonoBehaviour
 			}
 			gameObjects_ = createdGameObjects;
 			spriteRenderers_ = createdSpriteRenderers;
+			drawn_ = false;
 			ConfigureRenderers();
 			initializationState_ = InitializationState.Ready;
 			return true;
@@ -123,6 +144,8 @@ public abstract class Gauge : MonoBehaviour
 
 	// 每次初始化（包括重试）都必须完成挂载与布局后才能标记就绪。
 	protected abstract void ConfigureRenderers();
+
+	protected virtual int SymbolCount => 3;
 
 	// 飞机/航点仪表的等级符号默认是箭头；改用实心方块的仪表覆盖此方法。
 	protected virtual Sprite AcquireSprite()
@@ -157,6 +180,7 @@ public abstract class Gauge : MonoBehaviour
 
 	protected IEnumerator TransitioningCoroutine(int level, int targetLevel)
 	{
+		drawn_ = false;
 		// 闪烁语义：爬升闪目标箭头，下降闪正在失去的本级箭头。
 		// 统一取较大一级，跨级（如 1→3）与 0↔1 组合也能命中正确箭头。
 		int arrowIndex = Math.Clamp(Math.Max(level, targetLevel) - 1, 0, spriteRenderers_.Count - 1);
@@ -165,9 +189,10 @@ public abstract class Gauge : MonoBehaviour
 
 	protected void UpdateGaugeSpriteRenderers(int level)
 	{
+		drawn_ = false;
 		if (spriteRenderers_ != null && spriteRenderers_.Count >= 3)
 		{
-			for (int i = 0; i < 3; i++)
+			for (int i = 0; i < SymbolCount; i++)
 			{
 				spriteRenderers_[i].enabled = i <= level;
 			}

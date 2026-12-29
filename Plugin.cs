@@ -35,7 +35,7 @@ public class Plugin : BaseUnityPlugin
 	[System.Diagnostics.Conditional("DEBUG")]
 	internal static void LogDebug(string message) => Log?.LogDebug(message);
 
-	internal static bool showText_ = true;
+	internal static bool showText_;
 
 	internal static WindSock windsock_;
 
@@ -101,6 +101,7 @@ public class Plugin : BaseUnityPlugin
 		{
 			harmony_ = new Harmony(PluginInfo.PLUGIN_GUID);
 			harmony_.PatchAll();
+			MiniAirways.Presentation.AircraftLabels.Install();
 			harmonyInstalled_ = true;
 			LogDebug("Harmony patches installed.");
 		}
@@ -143,8 +144,13 @@ public class Plugin : BaseUnityPlugin
 		{
 			if (FlightBindings.Capturing) FlightBindings.CancelCapture();
 			SafetyDirector.Reset();
+			FlightIncidents.Reset();
 			ResetSceneState();
-			if (scene.name == "Menu") FlightSession.ReturnToMenu();
+			if (scene.name == "Menu")
+			{
+				showText_ = false;
+				FlightSession.ReturnToMenu();
+			}
 			else if (IsMapScene(scene.name))
 			{
 				CompanionMods.Bind();
@@ -189,6 +195,7 @@ public class Plugin : BaseUnityPlugin
 		// Texture caches are scene-owned and can otherwise retain Unity objects
 		// after a Restart/menu round-trip. These methods are idempotent.
 		FuelGaugeTextures.DestroyTextures();
+		EngineIndicator.Reset();
 		GaugeArrowTexture.DestroyTexture();
 		WeatherCellTextures.DestroyTextures();
 	}
@@ -211,8 +218,10 @@ public class Plugin : BaseUnityPlugin
 		try
 		{
 			FuelGaugeTextures.PreLoadTextures();
+			EngineIndicator.GetSprite();
 			GaugeArrowTexture.PreLoadTexture();
 			WeatherCellTextures.PreLoadTextures();
+			if (!Settings.DISABLE_TCAS) SafetyDirector.PrepareWarnings();
 			windsock_ = escButton.GetComponent<WindSock>();
 			if (windsock_ == null)
 			{

@@ -19,7 +19,8 @@
 
   <ItemGroup>
     <Compile Include="*.cs" />
-    <EmbeddedResource Include="img/fuel-icon.png" LogicalName="MiniRealisticAirways.assets.fuel-icon.png" />
+    <EmbeddedResource Include="audio/eng.pcm" LogicalName="MiniRealisticAirways.audio.eng" />
+    <EmbeddedResource Include="audio/fuel.pcm" LogicalName="MiniRealisticAirways.audio.fuel" />
   </ItemGroup>
 
   <ItemGroup>

@@ -9,6 +9,44 @@ public static class GaugeArrowTexture
 	public static Texture2D texture_;
 
 	private static Sprite sprite_;
+	private static Sprite aircraftChevron;
+	private static Texture2D aircraftChevronTexture;
+
+	internal static Sprite AircraftChevron() => aircraftChevron;
+
+	private static void LoadAircraftChevron()
+	{
+		// Geometry and proportions match the approved square, three-arrow preview.
+		const int width = 128, height = 59;
+		float slope = AircraftGaugeLayout.ChevronSlope;
+		float inner = AircraftGaugeLayout.ChevronInner;
+		float span = AircraftGaugeLayout.ChevronHeight;
+		var pixels = new Color32[width * height];
+		for (int y = 0; y < height; y++)
+		for (int x = 0; x < width; x++)
+		{
+			int coverage = 0;
+			for (int sy = 0; sy < 4; sy++)
+			for (int sx = 0; sx < 4; sx++)
+			{
+				float horizontal = Mathf.Abs((x + (sx + .5f) / 4f) / width - .5f);
+				float fromTip = (1f - (y + (sy + .5f) / 4f) / height) * span;
+				if (fromTip >= horizontal * slope && fromTip <= horizontal * slope + inner &&
+					horizontal + fromTip * slope <= .5f + .5f * slope * slope)
+					coverage++;
+			}
+			pixels[y * width + x] = new Color32(255, 255, 255, (byte)(coverage * 255 / 16));
+		}
+		aircraftChevronTexture = new Texture2D(width, height, TextureFormat.RGBA32, true);
+		aircraftChevronTexture.name = "Flight HUD Chevron";
+		aircraftChevronTexture.wrapMode = TextureWrapMode.Clamp;
+		aircraftChevronTexture.filterMode = FilterMode.Trilinear;
+		aircraftChevronTexture.SetPixels32(pixels);
+		aircraftChevronTexture.Apply(true, true);
+		aircraftChevron = Sprite.Create(aircraftChevronTexture, new Rect(0, 0, width, height),
+			new Vector2(.5f, .5f), width, 0u, SpriteMeshType.FullRect);
+		aircraftChevron.name = "Flight HUD Chevron";
+	}
 
 	public const int HEIGHT = 45;
 
@@ -40,6 +78,7 @@ public static class GaugeArrowTexture
 		}
 		Plugin.LogDebug("Pre-rendered gauge texture.");
 		texture_ = DrawArrow();
+		LoadAircraftChevron();
 		rect_ = new Rect(0f, 3f, 90f, 30f);
 	}
 
@@ -60,6 +99,10 @@ public static class GaugeArrowTexture
 
 	public static void DestroyTexture()
 	{
+		if (aircraftChevron != null) Object.Destroy(aircraftChevron);
+		if (aircraftChevronTexture != null) Object.Destroy(aircraftChevronTexture);
+		aircraftChevron = null;
+		aircraftChevronTexture = null;
 		if (texture_ != null || sprite_ != null)
 		{
 			Plugin.LogDebug("Gauge texture destroyed.");

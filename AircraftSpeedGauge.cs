@@ -6,6 +6,9 @@ namespace MiniRealisticAirways;
 public class AircraftSpeedGauge : Gauge
 {
 	public Aircraft aircraft_;
+	private SpriteRenderer panel_;
+
+	protected override Sprite AcquireSprite() => GaugeArrowTexture.AircraftChevron();
 
 	public IEnumerator GetTransitioningCoroutine(SpeedLevel speed, SpeedLevel targetSpeed)
 	{
@@ -14,7 +17,7 @@ public class AircraftSpeedGauge : Gauge
 
 	public void UpdateGauge(SpeedLevel speed)
 	{
-		UpdateGaugeSpriteRenderers((int)(speed - 1));
+		Draw(speed, speed, true);
 	}
 
 	private void Start()
@@ -27,15 +30,28 @@ public class AircraftSpeedGauge : Gauge
 
 	private void LateUpdate()
 	{
-		if (aircraft_ == null || !TryInitialize()) return;
-		float scale = AircraftGaugeLayout.DepartureScale(aircraft_);
+		if (aircraft_ == null || !TryInitialize() || !AircraftState.GetAircraftState(aircraft_, out var state)
+			|| state.aircraftSpeed_ == null) return;
 		bool pending = TakeoffOrders.Pending(aircraft_);
-		int preset = pending && AircraftState.GetAircraftState(aircraft_, out var state) && state.aircraftSpeed_ != null
-			? (int)state.aircraftSpeed_.RequestedSpeed : 0;
-		for (int i = 0; i < 3; i++)
+		var target = state.aircraftSpeed_.RequestedSpeed;
+		var current = pending ? target : state.aircraftSpeed_.GetSpeed();
+		Draw(current, target, (pending || state.IsAirborne()) && !AircraftState.DisableStateOnTouchedDown(aircraft_));
+	}
+
+	private void Draw(SpeedLevel current, SpeedLevel target, bool visible)
+	{
+		if (aircraft_ == null || !Ready()) return;
+		bool blink = Mathf.Repeat(Time.unscaledTime, .8f) < .4f;
+		AircraftGaugeLayout.PanelFrame(aircraft_, ref panel_, out var center, out float width);
+		int mask = visible ? 16 : 0;
+		for (int i = 0; i < SymbolCount; i++)
+			if (AircraftGaugeLayout.IsLit(i + 1, (int)current, (int)target, blink)) mask |= 1 << i;
+		if (!NeedsDraw(center, width, mask)) return;
+		for (int i = 0; i < SymbolCount; i++)
 		{
-			AircraftGaugeLayout.Place(gameObjects_[i].transform, true, i, scale);
-			if (pending) spriteRenderers_[i].enabled = i < preset;
+			bool lit = (mask & (1 << i)) != 0;
+			AircraftGaugeLayout.Render(gameObjects_[i].transform, spriteRenderers_[i], center,
+				width, true, i, visible, lit);
 		}
 	}
 
@@ -48,7 +64,7 @@ public class AircraftSpeedGauge : Gauge
 		for (int i = 0; i < 3; i++)
 		{
 			gameObjects_[i].transform.SetParent(aircraft_.transform);
-			AircraftGaugeLayout.Place(gameObjects_[i].transform, true, i, AircraftGaugeLayout.DepartureScale(aircraft_));
+			gameObjects_[i].name = "FlightHudSpeed" + (i + 1);
 			gameObjects_[i].transform.rotation = Quaternion.AngleAxis(90f, Vector3.back);
 		}
 		AircraftVisualSortingController sorting = AircraftVisualSortingController.GetOrCreate(aircraft_);

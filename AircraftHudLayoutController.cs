@@ -8,26 +8,33 @@ namespace MiniRealisticAirways;
 /// Owns the aircraft's Mod-created HUD geometry. Text is rendered with one
 /// locale Regular face and one size; altitude/speed levels are rendered by
 /// shared solid-block sprites so their height never depends on a glyph.
-/// Every row is measured as a whole and centered on the aircraft icon.
+/// The two rows share column anchors. Only the whole table is centered.
 /// </summary>
 internal sealed class AircraftHudLayoutController : MonoBehaviour
 {
-	private const float HudFontSize = HudVisualMetrics.FontSize;
+	private const float HudFontSize = 2.85f;
+	private const float InfinityScale = 1.35f;
+	// Thin open strokes look slightly higher than a solid square of the
+	// same height. Offsets are local HUD units and zoom with the glyphs.
+	private const float InfinityOpticalDrop = .006f;
+	private const float BlockOpticalDrop = .0025f;
+	private float indicatorY_, altitudeLabelShift_;
 	private const float LabelHeight = 2.5f;
-	private const float IndicatorSize = HudVisualMetrics.BlockSize;
-	private const float IndicatorGap = HudVisualMetrics.BlockGap;
-	// The block origin is measured from the rendered colon edge, so localized
-	// prefix widths cannot create a second, hidden gap. Both rows intentionally
-	// use three current-font spaces for a consistent visual distance.
-	private const float IndicatorTextOpticalGap = 0.08f;
-	private const float AltitudeIndicatorSpaceCount = 3f;
-	private const float SpeedIndicatorSpaceCount = 3f;
-	private const float IndicatorSlotWidth = 3f * IndicatorSize + 2f * IndicatorGap;
-	private const float ColumnGap = 0.6f;
-	// AircraftState creates the labels around y=-3.6. Move the whole two-row
-	// grid up by roughly one old line height so it sits closer to the icon.
-	private const float FirstRowY = -2.55f;
-	private const float MinimumRowGap = 0.05f;
+	private const float MaxBlockSide = .194f;
+	private const float MinGapRatio = .24f;
+	private const float DefaultBarWidth = .72f;
+	private float blockSide_ = MaxBlockSide, blockGap_;
+	private float fuelStart_, weightStart_, fuelLabelShift_, weightLabelShift_;
+	private bool alignValues_, rtl_;
+	// Fixed local distances keep both rows and all block gaps independent
+	// of font size. They scale with the aircraft when zooming the map.
+	private const float ColonToBlock = .1055f;
+	// At the 1080p reference zoom leave about ten pixels after the third
+	// square, or a normal word gap if the translated fuel line is longer.
+	private const float BlockToSpeed = .155625f;
+	private const float MinValueGap = .095f;
+	private const float FirstRowY = -2.0f;
+	private const float RowPitch = .4375f;
 	private const float TextZ = 5f;
 	private const float IndicatorZ = 4.8f;
 
@@ -45,8 +52,7 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 	private AltitudeLevel lastAltitude_;
 	private SpeedLevel lastSpeed_;
 	private int lastLocaleRevision_ = -1;
-	private string lastFuelText_;
-	private string lastWeightText_;
+	private string lastAltitudePrefix_, lastSpeedPrefix_;
 
 	internal static AircraftHudLayoutController GetOrCreate(Aircraft aircraft)
 	{
@@ -78,6 +84,9 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		ConfigureText(speedPrefix_);
 		ConfigureText(fuelText_);
 		ConfigureText(weightText_);
+		if (altitudePrefix_ != null) altitudePrefix_.OnPreRenderText += AlignAltitude;
+		if (fuelText_ != null) fuelText_.OnPreRenderText += AlignFuel;
+		if (weightText_ != null) weightText_.OnPreRenderText += AlignWeight;
 		CreateIndicators(ref altitudeIndicators_, "AltitudeBlock");
 		CreateIndicators(ref speedIndicators_, "SpeedBlock");
 		if (sorting != null)
@@ -95,35 +104,34 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 			return;
 		}
 		int localeRevision = ModLocalization.Revision;
-		string fuelText = fuelText_ == null ? null : fuelText_.text;
-		string weightText = weightText_ == null ? null : weightText_.text;
-		if (visible == lastVisible_ && altitude == lastAltitude_ && speed == lastSpeed_ && localeRevision == lastLocaleRevision_ && string.Equals(fuelText, lastFuelText_, StringComparison.Ordinal) && string.Equals(weightText, lastWeightText_, StringComparison.Ordinal))
-		{
-			return;
-		}
-		// 三个等级块的位置始终预留；仅可见数量改变不需要重新测量 TMP。
 		bool layoutChanged = visible != lastVisible_ || localeRevision != lastLocaleRevision_
-			|| !string.Equals(weightText, lastWeightText_, StringComparison.Ordinal)
-			|| (!string.Equals(fuelText, lastFuelText_, StringComparison.Ordinal) && !FitsFuelSlot(fuelText));
+			|| !string.Equals(altitudePrefix_?.text, lastAltitudePrefix_, StringComparison.Ordinal)
+			|| !string.Equals(speedPrefix_?.text, lastSpeedPrefix_, StringComparison.Ordinal);
+		if (!layoutChanged && altitude == lastAltitude_ && speed == lastSpeed_) return;
 		lastVisible_ = visible;
 		lastAltitude_ = altitude;
 		lastSpeed_ = speed;
 		lastLocaleRevision_ = localeRevision;
-		lastFuelText_ = fuelText;
-		lastWeightText_ = weightText;
+		lastAltitudePrefix_ = altitudePrefix_?.text;
+		lastSpeedPrefix_ = speedPrefix_?.text;
 		UpdateIndicators(altitudeIndicators_, visible ? AltitudeBlockCount(altitude) : 0);
 		UpdateIndicators(speedIndicators_, visible ? SpeedBlockCount(speed) : 0);
-		if (layoutChanged) LayoutRows();
+		if (visible && layoutChanged) LayoutRows();
 	}
 
-	// Compare the actual rendered text, including variable-width digits, shaped
-	// Arabic and the unlimited-fuel label. A locale change always remeasures.
-	private bool FitsFuelSlot(string text)
+	// Reserve three blocks and the widest supported fuel value. Both rows
+	// keep the same anchors as a flight changes level, weight or fuel.
+	private static float SlotWidth(TMP_Text label, string logicalText)
 	{
-		if (fuelText_ == null || string.IsNullOrEmpty(text) || fuelText_.rectTransform == null) return false;
-		Vector2 available = fuelText_.rectTransform.sizeDelta;
-		Vector2 needed = fuelText_.GetPreferredValues(text);
-		return needed.x > 0f && needed.y > 0f && needed.x <= available.x && needed.y <= available.y;
+		if (label == null) return 0f;
+		string text = ModLocalization.IsRtl ? ArabicTextFormatter.ShapeForFont(logicalText) : logicalText;
+		return label.GetPreferredValues(text).x;
+	}
+
+	private float WeightWidth(Weight weight, bool valueOnly)
+	{
+		string name = ModLocalization.GetWeightName(weight);
+		return SlotWidth(weightText_, valueOnly ? name : ModLocalization.Format("hud.weight", name));
 	}
 
 	private void ConfigureText(TMP_Text label)
@@ -137,6 +145,7 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		label.fontWeight = FontWeight.Regular;
 		label.horizontalAlignment = HorizontalAlignmentOptions.Left;
 		label.verticalAlignment = VerticalAlignmentOptions.Middle;
+		label.richText = true;
 		label.enableAutoSizing = false;
 		label.enableWordWrapping = false;
 		label.overflowMode = TextOverflowModes.Overflow;
@@ -157,7 +166,7 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		{
 			GameObject indicatorObject = new GameObject(namePrefix + (i + 1));
 			indicatorObject.transform.SetParent(aircraft_.transform, worldPositionStays: false);
-			indicatorObject.transform.localScale = new Vector3(IndicatorSize, IndicatorSize, 1f);
+			indicatorObject.transform.localScale = new Vector3(blockSide_, blockSide_, 1f);
 			indicatorObject.transform.localPosition = new Vector3(0f, 0f, IndicatorZ);
 			SpriteRenderer renderer = indicatorObject.AddComponent<SpriteRenderer>();
 			renderer.sprite = HudIndicatorTexture.GetOrCreate();
@@ -187,6 +196,7 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 	private float layoutHalfWidth_, layoutBottom_;
 	private Vector3 labelOffset_;
 	private Camera layoutCamera_;
+	private Transform transitionBar_;
 
 	// Move the whole annotation, including all six level blocks. Never move
 	// the aircraft, its input target or its trajectory. Only the active edge
@@ -207,8 +217,11 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		// Don't drag distant off-screen aircraft into view.
 		if (center.x < rect.xMin - 4 || center.x > rect.xMax + 4 ||
 			center.y < rect.yMin - 4 || center.y > rect.yMax + 4) targetX = center.x;
-		float shiftY = center.y >= rect.yMin-4 && center.y + layoutBottom_ * pixels < rect.yMin+5
-			? -layoutBottom_ - FirstRowY : 0;
+		if (transitionBar_ == null && CorridorForecast.Assigned(aircraft_))
+			transitionBar_ = aircraft_.transform.Find("AirCorridorHud/PhaseProgressBG");
+		float shiftY = transitionBar_ != null && transitionBar_.gameObject.activeInHierarchy ? -.85f : 0f;
+		if (center.y >= rect.yMin-4 && center.y + (layoutBottom_ + shiftY) * pixels < rect.yMin+5)
+			shiftY = -layoutBottom_ - FirstRowY;
 		var target = new Vector3((targetX-center.x)/pixels, shiftY, 0);
 		var delta = target-labelOffset_;
 		if (delta.sqrMagnitude < .000001f) return;
@@ -223,74 +236,273 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 
 	private TMP_Text[] edgeLabels_;
 
+	// A full-width colon includes blank advance after the glyph. Use the
+	// same visible edge that anchors the blocks to measure the whole group.
+	private float PrefixWidth(TMP_Text label, float width, out float leading)
+	{
+		leading = 0;
+		if (label == null || width <= 0f) return width;
+		if (ModLocalization.IsRtl) PlaceTextRight(label, 0, 0, width, LabelHeight);
+		else PlaceText(label, 0, 0, width, LabelHeight);
+		float edge = GetColonEdgeInAircraft(label, ModLocalization.IsRtl, ModLocalization.IsRtl ? -width : width);
+		var info = label.textInfo;
+		for (int i = 0; i < info.characterCount; ++i)
+		{
+			int j = rtl_ ? info.characterCount - 1 - i : i;
+			ref var glyph = ref info.characterInfo[j];
+			if (!glyph.isVisible) continue;
+			leading = rtl_ ? glyph.topRight.x : glyph.bottomLeft.x;
+			break;
+		}
+		return Mathf.Abs(edge);
+	}
+
+	// TMP's line height includes leading, but a translated prefix may descend
+	// below that estimate. Check actual glyphs only when rebuilding the columns.
+	private static float RowExtent(TMP_Text label, bool upper)
+	{
+		if (label == null || string.IsNullOrEmpty(label.text)) return 0f;
+		label.ForceMeshUpdate(true, false);
+		float extent = 0;
+		var info = label.textInfo;
+		for (int i = 0; i < info.characterCount; ++i)
+		{
+			var glyph = info.characterInfo[i];
+			if (glyph.isVisible)
+				extent = Mathf.Max(extent, upper ? glyph.topRight.y : -glyph.bottomLeft.y);
+		}
+		return extent;
+	}
+
+	// Work in label-local units. A leading 1, a 4 and a percent sign all
+	// have different side bearings. Use the visible glyph edges for each run.
+	private static bool ValueEdges(TMP_TextInfo text, bool rtl, out int begin, out int end,
+		out float left, out float right)
+	{
+		int colon = -1;
+		for (int i = 0; i < text.characterCount; ++i)
+		{
+			char ch = text.characterInfo[i].character;
+			if (ch == ':' || ch == '：') { colon = i; break; }
+		}
+		begin = rtl ? 0 : colon + 1;
+		end = rtl && colon >= 0 ? colon : text.characterCount;
+		left = float.PositiveInfinity;
+		right = float.NegativeInfinity;
+		for (int i = begin; i < end; ++i)
+		{
+			ref var glyph = ref text.characterInfo[i];
+			if (!glyph.isVisible) continue;
+			left = Mathf.Min(left, glyph.bottomLeft.x);
+			right = Mathf.Max(right, glyph.topRight.x);
+		}
+		return left < right;
+	}
+
+	private static float FullFuelWidth(TMP_Text label, bool rtl)
+	{
+		if (label == null || label.font == null) return DefaultBarWidth;
+		// GetTextInfo lays out a string without drawing it. Restore the live
+		// value before TMP uploads its mesh. Only runs on layout changes.
+		string shown = label.text;
+		try
+		{
+			string sample = ModLocalization.GetFuelString(100);
+			var info = label.GetTextInfo(rtl ? ArabicTextFormatter.ShapeForFont(sample) : sample);
+			if (ValueEdges(info, rtl, out _, out _, out float left, out float right))
+				return right - left;
+		}
+		finally { label.text = shown; }
+		return DefaultBarWidth;
+	}
+
+	// TMP centers a line box. Use the rendered letter bodies instead.
+	// Blend the bounds with individual letter centers so a tall accent,
+	// ascender or descender does not set the entire row's visual center.
+	private static float LetterCenter(TMP_TextInfo text)
+	{
+		float upper = float.NegativeInfinity, lower = float.PositiveInfinity, sum = 0f;
+		int count = 0;
+		for (int i = 0; i < text.characterCount; ++i)
+		{
+			ref var c = ref text.characterInfo[i];
+			if (!c.isVisible || !char.IsLetter(c.character)) continue;
+			upper = Mathf.Max(upper, c.topRight.y);
+			lower = Mathf.Min(lower, c.bottomLeft.y);
+			sum += c.topRight.y + c.bottomLeft.y;
+			count++;
+		}
+		return count > 0 ? (upper + lower + sum / count) * .25f : 0f;
+	}
+
+	private void AlignAltitude(TMP_TextInfo text)
+	{
+		if (Mathf.Abs(altitudeLabelShift_) < .00001f) return;
+		var offset = new Vector3(0f, altitudeLabelShift_, 0f);
+		for (int i = 0; i < text.characterCount; ++i)
+			if (text.characterInfo[i].isVisible) ShiftGlyph(text, ref text.characterInfo[i], offset);
+	}
+
+	private void AlignFuel(TMP_TextInfo text)
+	{
+		AlignValue(text, fuelStart_, fuelLabelShift_);
+		// Only enlarge the infinity glyph. Keep the start edge and the row's
+		// original height, so switching to a percentage never moves the table.
+		int index = text.characterCount - 1;
+		if (index < 1 || text.characterInfo[index].character != '∞') return;
+		ref var symbol = ref text.characterInfo[index];
+		if (!symbol.isVisible) return;
+		// A fallback face for ∞ can change TMP's vertical centering for
+		// the entire line. Match the neighbouring caption's punctuation.
+		float dy = 0;
+		if (weightText_ != null && ColonCenter(text, out float current) &&
+			ColonCenter(weightText_.textInfo, out float peer)) dy = peer - current;
+		if (Mathf.Abs(dy) > .00001f)
+		{
+			var offset = new Vector3(0f, dy, 0f);
+			for (int i = 0; i < index; ++i)
+				if (text.characterInfo[i].isVisible) ShiftGlyph(text, ref text.characterInfo[i], offset);
+		}
+		var pivot = new Vector3(symbol.bottomLeft.x, (symbol.topRight.y + symbol.bottomLeft.y) * .5f, 0f);
+		var center = new Vector3(pivot.x, LetterCenter(text) - InfinityOpticalDrop, 0f);
+		var vertices = text.meshInfo[symbol.materialReferenceIndex].vertices;
+		int first = symbol.vertexIndex;
+		for (int k = first; k < first + 4; ++k)
+			vertices[k] = center + (vertices[k] - pivot) * InfinityScale;
+		symbol.bottomLeft = vertices[first];
+		symbol.topLeft = vertices[first + 1];
+		symbol.topRight = vertices[first + 2];
+		symbol.bottomRight = vertices[first + 3];
+	}
+
+	private static bool ColonCenter(TMP_TextInfo text, out float y)
+	{
+		if (text != null)
+		{
+			for (int i = 0; i < text.characterCount; i++)
+			{
+				ref var glyph = ref text.characterInfo[i];
+				if (!glyph.isVisible || (glyph.character != ':' && glyph.character != '：')) continue;
+				y = (glyph.bottomLeft.y + glyph.topRight.y) * .5f;
+				return true;
+			}
+		}
+		y = 0;
+		return false;
+	}
+
+	internal static void ShiftGlyph(TMP_TextInfo text, ref TMP_CharacterInfo c, Vector3 delta)
+	{
+		var vertices = text.meshInfo[c.materialReferenceIndex].vertices;
+		for (int k = c.vertexIndex; k < c.vertexIndex + 4; ++k) vertices[k] += delta;
+		c.bottomLeft += delta;
+		c.bottomRight += delta;
+		c.topLeft += delta;
+		c.topRight += delta;
+		c.origin += delta.x;
+		c.xAdvance += delta.x;
+		c.baseLine += delta.y;
+		c.ascender += delta.y;
+		c.descender += delta.y;
+	}
+
+	private void AlignWeight(TMP_TextInfo text) => AlignValue(text, weightStart_, weightLabelShift_);
+
+	// Align the lower prefix to the upper prefix and the value to the
+	// first square, independently. TMP calls this only on mesh rebuilds.
+	private void AlignValue(TMP_TextInfo text, float anchor, float prefixShift)
+	{
+		if (!alignValues_ || !ValueEdges(text, rtl_, out int first, out int end, out float left, out float right)) return;
+		float valueShift = anchor - (rtl_ ? right : left);
+		for (int i = 0; i < text.characterCount; ++i)
+		{
+			ref var c = ref text.characterInfo[i];
+			float shift = i >= first && i < end ? valueShift : prefixShift;
+			// Keep the punctuation at its original tab stop. In particular, the
+			// full-width colons of equal-length CJK labels should stay aligned.
+			if (!c.isVisible || c.character is ':' or '：' || Mathf.Abs(shift) < .00001f) continue;
+			ShiftGlyph(text, ref c, new Vector3(shift, 0f, 0f));
+		}
+	}
+
 	private void LayoutRows()
 	{
 		labelOffset_ = Vector3.zero;
-		HorizontalAlignmentOptions textAlignment = ModLocalization.IsRtl ? HorizontalAlignmentOptions.Right : HorizontalAlignmentOptions.Left;
-		SetTextAlignment(altitudePrefix_, textAlignment);
-		SetTextAlignment(speedPrefix_, textAlignment);
-		SetTextAlignment(fuelText_, textAlignment);
-		SetTextAlignment(weightText_, textAlignment);
+		alignValues_ = false;
+		altitudeLabelShift_ = 0f;
+		rtl_ = ModLocalization.IsRtl;
+		var alignment = rtl_ ? HorizontalAlignmentOptions.Right : HorizontalAlignmentOptions.Left;
+		foreach (var label in edgeLabels_) SetTextAlignment(label, alignment);
+
+		bool chinese = ModLocalization.CurrentLocaleCode is "zh-Hans" or "zh-Hant";
+		float bar = FullFuelWidth(fuelText_, rtl_);
+		// Reduce the two gaps first. With a narrow numeral font reduce the
+		// squares as well, retaining the visible separation of three levels.
+		blockSide_ = Mathf.Min(MaxBlockSide, bar / (3f + 2f * MinGapRatio));
+		blockGap_ = (bar - 3f * blockSide_) * .5f;
 		float altitudeWidth = Measure(altitudePrefix_);
 		float speedWidth = Measure(speedPrefix_);
-		float fuelWidth = Measure(fuelText_);
-		float weightWidth = Measure(weightText_);
-		float altitudeSpaceWidth = ToAircraftLocalDistance(altitudePrefix_, MeasureSpaceWidth(altitudePrefix_));
-		float speedSpaceWidth = ToAircraftLocalDistance(speedPrefix_, MeasureSpaceWidth(speedPrefix_));
-		float altitudeIndicatorTextGap = IndicatorTextOpticalGap + altitudeSpaceWidth * AltitudeIndicatorSpaceCount;
-		float speedIndicatorTextGap = IndicatorTextOpticalGap + speedSpaceWidth * SpeedIndicatorSpaceCount;
-		float altitudeSlotWidth = altitudeWidth + altitudeIndicatorTextGap + IndicatorSlotWidth;
-		// Reserve the complete three-block slot even when the current level is
-		// low/normal. This keeps the speed and aircraft-type columns fixed while
-		// the visible block count changes.
-		float altitudeColumnWidth = Mathf.Max(fuelWidth, altitudeSlotWidth);
-		float speedColumnWidth = Mathf.Max(weightWidth, speedWidth + speedIndicatorTextGap + IndicatorSlotWidth);
-		float totalWidth = altitudeColumnWidth + ColumnGap + speedColumnWidth;
+		float direction = rtl_ ? -1f : 1f;
+		float altitudeEdge = PrefixWidth(altitudePrefix_, altitudeWidth, out float altitudeLead);
+		float speedEdge = PrefixWidth(speedPrefix_, speedWidth, out float speedLead);
+		float fuelOffset = altitudeEdge + ColonToBlock;
+		float weightOffset = speedEdge + ColonToBlock;
+		fuelStart_ = direction * fuelOffset;
+		weightStart_ = direction * weightOffset;
+
+		// Chinese uses four two-character captions. Other locales keep the
+		// translated label and its value together, including their own spacing.
+		float fuelWidth = Mathf.Max(SlotWidth(fuelText_, ModLocalization.GetFuelString(100)),
+			Mathf.Max(SlotWidth(fuelText_, ModLocalization.GetFuelString(99)), SlotWidth(fuelText_, ModLocalization.GetFuelString(-1))));
+		float weightWidth = Mathf.Max(WeightWidth(Weight.Light, chinese),
+			Mathf.Max(WeightWidth(Weight.Medium, chinese), WeightWidth(Weight.Heavy, chinese)));
+		if (chinese)
+		{
+			PrefixWidth(fuelText_, fuelWidth, out float fuelLead);
+			PrefixWidth(weightText_, Measure(weightText_), out float weightLead);
+			fuelLabelShift_ = altitudeLead - fuelLead;
+			weightLabelShift_ = speedLead - weightLead;
+			fuelWidth = fuelOffset + bar;
+			weightWidth += weightOffset;
+		}
+
+		float pitch = Mathf.Max(fuelOffset + bar + BlockToSpeed, fuelWidth + MinValueGap);
+		float rightWidth = Mathf.Max(weightOffset + bar, weightWidth);
 		float altitudeHeight = LayoutHeight(altitudePrefix_), speedHeight = LayoutHeight(speedPrefix_);
 		float fuelHeight = LayoutHeight(fuelText_), weightHeight = LayoutHeight(weightText_);
-		float firstRowHeight = Mathf.Max(IndicatorSize, Mathf.Max(altitudeHeight, speedHeight));
-		float secondRowHeight = Mathf.Max(fuelHeight, weightHeight);
-		float secondRowY = FirstRowY - (firstRowHeight + secondRowHeight) * 0.5f - MinimumRowGap;
-		layoutHalfWidth_ = totalWidth * .5f;
-		layoutBottom_ = secondRowY - secondRowHeight * .5f;
-		float leftColumn = -totalWidth * 0.5f;
-		float rightColumn = leftColumn + altitudeColumnWidth + ColumnGap;
-		if (ModLocalization.IsRtl)
+		// A locale can use different font atlases for two labels. Keep
+		// their colons on one baseline, including Russian ВЫС and СКОР.
+		if (altitudePrefix_ != null && speedPrefix_ != null &&
+			ColonCenter(altitudePrefix_.textInfo, out float altitudeY) &&
+			ColonCenter(speedPrefix_.textInfo, out float speedY))
 		{
-			// Mirror the columns for right-to-left locales while keeping each
-			// label and its blocks in one compact semantic group.
-			float altitudeRight = totalWidth * 0.5f;
-			float speedRight = leftColumn + speedColumnWidth;
-			PlaceTextRight(altitudePrefix_, altitudeRight, FirstRowY, altitudeWidth, altitudeHeight);
-			PlaceTextRight(speedPrefix_, speedRight, FirstRowY, speedWidth, speedHeight);
-			PlaceTextRight(fuelText_, altitudeRight, secondRowY, altitudeColumnWidth, fuelHeight);
-			PlaceTextRight(weightText_, speedRight, secondRowY, weightWidth, weightHeight);
-			// Arabic text is shaped into presentation forms before TMP lays it out.
-			// RectTransform width therefore cannot tell us which side of the visible
-			// glyphs is actually left. Read the final mesh bounds and put the blocks
-			// just outside that edge; this keeps the speed blocks left of the Arabic
-			// label instead of allowing them to cross to its right.
-			float altitudeVisibleLeft = GetColonEdgeInAircraft(altitudePrefix_, left: true, altitudeRight - altitudeWidth);
-			float speedVisibleLeft = GetColonEdgeInAircraft(speedPrefix_, left: true, speedRight - speedWidth);
-			PlaceIndicatorsRtl(altitudeIndicators_, altitudeVisibleLeft - altitudeIndicatorTextGap, FirstRowY, VisibleCount(altitudeIndicators_));
-			PlaceIndicatorsRtl(speedIndicators_, speedVisibleLeft - speedIndicatorTextGap, FirstRowY, VisibleCount(speedIndicators_));
-			LogLayoutGeometry(altitudeIndicatorTextGap, speedIndicatorTextGap, altitudeSpaceWidth, speedSpaceWidth, altitudeVisibleLeft, speedVisibleLeft);
+			altitudeLabelShift_ = speedY - altitudeY;
 		}
-		else
+		float axis = speedPrefix_ == null ? 0f : LetterCenter(speedPrefix_.textInfo);
+		indicatorY_ = FirstRowY + axis - BlockOpticalDrop;
+		float lowerEdge = Mathf.Max(FirstRowY - indicatorY_ + blockSide_ * .5f,
+			Mathf.Max(RowExtent(altitudePrefix_, false), RowExtent(speedPrefix_, false)));
+		float upperEdge = Mathf.Max(RowExtent(fuelText_, true), RowExtent(weightText_, true));
+		float secondRowY = FirstRowY - Mathf.Max(RowPitch, lowerEdge + upperEdge + .025f);
+		layoutHalfWidth_ = (pitch + rightWidth) * .5f;
+		layoutBottom_ = secondRowY - Mathf.Max(fuelHeight, weightHeight) * .5f;
+		float first = -direction * layoutHalfWidth_;
+		float second = first + direction * pitch;
+		alignValues_ = chinese;
+		void Place(TMP_Text label, float x, float y, float width, float height)
 		{
-			// Keep both rows in the same centered grid. Indicator positions below are
-			// derived from the final rendered colon edge, not from the lower-row value
-			// width, so each row's requested spacing is measured from its own glyphs.
-			PlaceText(fuelText_, leftColumn, secondRowY, altitudeColumnWidth, fuelHeight);
-			PlaceText(altitudePrefix_, leftColumn, FirstRowY, altitudeWidth, altitudeHeight);
-			PlaceText(speedPrefix_, rightColumn, FirstRowY, speedWidth, speedHeight);
-			PlaceText(weightText_, rightColumn, secondRowY, weightWidth, weightHeight);
-			float altitudeVisibleRight = GetColonEdgeInAircraft(altitudePrefix_, left: false, leftColumn + altitudeWidth);
-			float speedVisibleRight = GetColonEdgeInAircraft(speedPrefix_, left: false, rightColumn + speedWidth);
-			PlaceIndicators(altitudeIndicators_, altitudeVisibleRight + altitudeIndicatorTextGap, FirstRowY, VisibleCount(altitudeIndicators_));
-			PlaceIndicators(speedIndicators_, speedVisibleRight + speedIndicatorTextGap, FirstRowY, VisibleCount(speedIndicators_));
-			LogLayoutGeometry(altitudeIndicatorTextGap, speedIndicatorTextGap, altitudeSpaceWidth, speedSpaceWidth, altitudeVisibleRight, speedVisibleRight);
+			if (rtl_) PlaceTextRight(label, x, y, width, height);
+			else PlaceText(label, x, y, width, height);
 		}
+		Place(altitudePrefix_, first, FirstRowY, altitudeWidth, altitudeHeight);
+		Place(speedPrefix_, second, FirstRowY, speedWidth, speedHeight);
+		Place(fuelText_, first, secondRowY, fuelWidth, fuelHeight);
+		Place(weightText_, second, secondRowY, weightWidth, weightHeight);
+		weightText_?.ForceMeshUpdate(true, false);
+		fuelText_?.ForceMeshUpdate(true, false);
+		PlaceIndicators(altitudeIndicators_, first + fuelStart_, direction);
+		PlaceIndicators(speedIndicators_, second + weightStart_, direction);
+		LogLayoutGeometry(first + direction * altitudeEdge, second + direction * speedEdge);
 	}
 
 	private static void SetTextAlignment(TMP_Text label, HorizontalAlignmentOptions alignment)
@@ -329,41 +541,15 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		label.transform.localPosition = new Vector3(rightEdge, y, TextZ);
 	}
 
-	private void PlaceIndicators(SpriteRenderer[] indicators, float x, float y, int count)
+	private void PlaceIndicators(SpriteRenderer[] indicators, float start, float direction)
 	{
-		if (indicators == null)
+		for (int i = 0; i < indicators.Length; ++i)
 		{
-			return;
-		}
-		for (int i = 0; i < indicators.Length; i++)
-		{
-			SpriteRenderer renderer = indicators[i];
-			if (renderer == null)
-			{
-				continue;
-			}
-			renderer.transform.localPosition = new Vector3(x + IndicatorSize * 0.5f + i * (IndicatorSize + IndicatorGap), y, IndicatorZ);
-			renderer.transform.localScale = new Vector3(IndicatorSize, IndicatorSize, 1f);
-			renderer.enabled = i < count;
-		}
-	}
-
-	private void PlaceIndicatorsRtl(SpriteRenderer[] indicators, float rightEdge, float y, int count)
-	{
-		if (indicators == null)
-		{
-			return;
-		}
-		for (int i = 0; i < indicators.Length; i++)
-		{
-			SpriteRenderer renderer = indicators[i];
-			if (renderer == null)
-			{
-				continue;
-			}
-			renderer.transform.localPosition = new Vector3(rightEdge - IndicatorSize * 0.5f - i * (IndicatorSize + IndicatorGap), y, IndicatorZ);
-			renderer.transform.localScale = new Vector3(IndicatorSize, IndicatorSize, 1f);
-			renderer.enabled = i < count;
+			if (indicators[i] == null) continue;
+			var item = indicators[i].transform;
+			float offset = blockSide_ * .5f + i * (blockSide_ + blockGap_);
+			item.localPosition = new Vector3(start + direction * offset, indicatorY_, IndicatorZ);
+			item.localScale = new Vector3(blockSide_, blockSide_, 1f);
 		}
 	}
 
@@ -441,27 +627,7 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		return GetVisibleEdgeInAircraft(label, left, fallback);
 	}
 
-	private float ToAircraftLocalDistance(TMP_Text label, float textLocalDistance)
-	{
-		if (label == null || aircraft_ == null || textLocalDistance <= 0f || float.IsNaN(textLocalDistance) || float.IsInfinity(textLocalDistance))
-		{
-			return 0f;
-		}
-		try
-		{
-			Vector3 origin = aircraft_.transform.InverseTransformPoint(label.transform.TransformPoint(Vector3.zero));
-			Vector3 end = aircraft_.transform.InverseTransformPoint(label.transform.TransformPoint(new Vector3(textLocalDistance, 0f, 0f)));
-			float distance = Mathf.Abs(end.x - origin.x);
-			return distance > 0f && !float.IsNaN(distance) && !float.IsInfinity(distance) ? distance : 0f;
-		}
-		catch (Exception exception)
-		{
-			Plugin.LogDebug("Aircraft HUD space-width coordinate conversion deferred: " + exception.GetBaseException().Message);
-			return 0f;
-		}
-	}
-
-	private void LogLayoutGeometry(float altitudeIndicatorTextGap, float speedIndicatorTextGap, float altitudeSpaceWidth, float speedSpaceWidth, float altitudeColonEdge, float speedColonEdge)
+	private void LogLayoutGeometry(float altitudeColonEdge, float speedColonEdge)
 	{
 		if (lastGeometryDiagnosticRevision_ == ModLocalization.Revision || aircraft_ == null || altitudeIndicators_ == null || speedIndicators_ == null || altitudeIndicators_.Length == 0 || speedIndicators_.Length == 0 || altitudeIndicators_[0] == null || speedIndicators_[0] == null)
 		{
@@ -475,7 +641,7 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		{
 			return;
 		}
-		Plugin.LogDebug("Aircraft HUD geometry locale=" + ModLocalization.CurrentLocaleCode + " rtl=" + ModLocalization.IsRtl + " altitudeSpaceAdvance=" + altitudeSpaceWidth.ToString("0.###") + " speedSpaceAdvance=" + speedSpaceWidth.ToString("0.###") + " altitudeTargetGap=" + altitudeIndicatorTextGap.ToString("0.###") + " speedTargetGap=" + speedIndicatorTextGap.ToString("0.###") + " altitudeGap=" + altitudeActualGap.ToString("0.###") + " speedGap=" + speedActualGap.ToString("0.###") + " altitudeColon=" + altitudeColonEdge.ToString("0.###") + " speedColon=" + speedColonEdge.ToString("0.###"));
+		Plugin.LogDebug("Aircraft HUD geometry locale=" + ModLocalization.CurrentLocaleCode + " rtl=" + ModLocalization.IsRtl + " colonToBlock=" + ColonToBlock.ToString("0.###") + " altitudeGap=" + altitudeActualGap.ToString("0.###") + " speedGap=" + speedActualGap.ToString("0.###") + " altitudeColon=" + altitudeColonEdge.ToString("0.###") + " speedColon=" + speedColonEdge.ToString("0.###"));
 		lastGeometryDiagnosticRevision_ = ModLocalization.Revision;
 	}
 
@@ -512,36 +678,6 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		}
 	}
 
-	private static float MeasureSpaceWidth(TMP_Text label)
-	{
-		if (label == null)
-		{
-			return 0f;
-		}
-		try
-		{
-			label.ForceMeshUpdate(false, true);
-			// TMP trims leading/trailing whitespace when measuring a stand-alone
-			// string. Measure an internal space instead, then subtract the same
-			// characters without the space so the glyph advance survives trimming.
-			float withSpace = label.GetPreferredValues("0 0").x;
-			float withoutSpace = label.GetPreferredValues("00").x;
-			float width = withSpace - withoutSpace;
-			if (!(width > 0f) || float.IsNaN(width) || float.IsInfinity(width))
-			{
-				withSpace = label.GetPreferredValues("1 1").x;
-				withoutSpace = label.GetPreferredValues("11").x;
-				width = withSpace - withoutSpace;
-			}
-			return width > 0f && !float.IsNaN(width) && !float.IsInfinity(width) ? width : 0f;
-		}
-		catch (Exception exception)
-		{
-			Plugin.LogDebug("Aircraft HUD space-width measurement deferred: " + exception.GetBaseException().Message);
-			return 0f;
-		}
-	}
-
 	private static float MeasureHeight(TMP_Text label)
 	{
 		if (label == null || string.IsNullOrEmpty(label.text))
@@ -568,23 +704,6 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 		}
 		float measured = MeasureHeight(label);
 		return measured > 0f ? measured : LabelHeight;
-	}
-
-	private static int VisibleCount(SpriteRenderer[] indicators)
-	{
-		if (indicators == null)
-		{
-			return 0;
-		}
-		int count = 0;
-		for (int i = 0; i < indicators.Length; i++)
-		{
-			if (indicators[i] != null && indicators[i].enabled)
-			{
-				count++;
-			}
-		}
-		return count;
 	}
 
 	private static int AltitudeBlockCount(AltitudeLevel altitude)
@@ -626,6 +745,9 @@ internal sealed class AircraftHudLayoutController : MonoBehaviour
 
 	private void OnDestroy()
 	{
+		if (altitudePrefix_ != null) altitudePrefix_.OnPreRenderText -= AlignAltitude;
+		if (fuelText_ != null) fuelText_.OnPreRenderText -= AlignFuel;
+		if (weightText_ != null) weightText_.OnPreRenderText -= AlignWeight;
 		aircraft_ = null;
 		altitudePrefix_ = null;
 		speedPrefix_ = null;
