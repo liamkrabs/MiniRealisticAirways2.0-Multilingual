@@ -17,6 +17,8 @@ public class AircraftState : MonoBehaviour
 	public AircraftType aircraftType_;
 
 	public Aircraft aircraft_;
+	private Collider2D tcasSensor_;
+	internal AircraftViewport viewport_;
 
 	internal IncidentKind incident;
 	internal bool serviced, transferred, lockedAltitude, lockedSpeed;
@@ -147,6 +149,7 @@ public class AircraftState : MonoBehaviour
 		if (!(aircraft_ == null))
 		{
 			Initialize();
+			tcasSensor_ = PatchOnTriggerStay2D.Register(aircraft_);
 			if (aircraftAltitude_ == null)
 			{
 				return;
@@ -268,6 +271,7 @@ public class AircraftState : MonoBehaviour
 
 	private void OnDestroy()
 	{
+		PatchOnTriggerStay2D.Unregister(tcasSensor_);
 		if (!ReferenceEquals(aircraft_, null) && states_.TryGetValue(aircraft_, out var cached) && ReferenceEquals(cached, this)) states_.Remove(aircraft_);
 		DestroyText(ref altitudeText_);
 		DestroyText(ref speedText_);

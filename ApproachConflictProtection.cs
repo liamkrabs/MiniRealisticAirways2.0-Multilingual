@@ -77,6 +77,7 @@ internal static class ApproachConflictProtection
         internal Aircraft Aircraft;
         internal AircraftAltitude Altitude;
         internal List<Vector3> Path;
+        internal SafetyDirector.PathMetrics Metrics;
         internal Vector2 Origin, Touchdown, Direction;
         internal float Velocity, TouchAt, RollSpeed, Brake, ClearAt;
         internal bool WillTouchdown;
@@ -92,10 +93,14 @@ internal static class ApproachConflictProtection
             float travel = time * Velocity;
             while (segment < Path.Count)
             {
-                Vector2 previous = segment == 0 ? Origin : (Vector2)Path[segment - 1];
-                float length = Vector2.Distance(previous, Path[segment]);
+                // TouchAt already required the exact length of every segment. Only
+                // read the two endpoints when this sample lies on that segment.
+                float length = Metrics.Segment(segment);
                 if (passed + length >= travel)
+                {
+                    Vector2 previous = segment == 0 ? Origin : (Vector2)Path[segment - 1];
                     return Vector2.Lerp(previous, Path[segment], length <= 0f ? 1f : (travel - passed) / length);
+                }
                 passed += length; segment++;
             }
             return Touchdown;
@@ -124,7 +129,8 @@ internal static class ApproachConflictProtection
         var path = rolling ? null : SafetyDirector.Path(aircraft);
         if (!rolling && (path == null || path.Count == 0 || aircraft.speed <= 0f)) return false;
         Vector2 position = aircraft.transform.position;
-        float distance = rolling ? 0f : SafetyDirector.PathLength(aircraft, path, position);
+        var metrics = rolling ? null : SafetyDirector.Measure(aircraft, path, position);
+        float distance = rolling ? 0f : metrics.LengthTo(float.PositiveInfinity);
         float velocity = Mathf.Max(0f, aircraft.speed) * Aircraft.SpeedScale / Time.fixedDeltaTime;
         float touchAt = rolling ? 0f : distance / velocity;
         float acceleration = (float)(Acceleration?.GetValue(aircraft) ?? 0.004f);
@@ -138,7 +144,7 @@ internal static class ApproachConflictProtection
         float brake = acceleration * 2.8f / Mathf.Max(0.01f, Runway.MinimumRunwayLengthMultiplier) / Time.fixedDeltaTime;
         forecast = new Forecast
         {
-            Aircraft = aircraft, Altitude = altitude, Path = path, Origin = position,
+            Aircraft = aircraft, Altitude = altitude, Path = path, Metrics = metrics, Origin = position,
             Touchdown = rolling ? position : (Vector2)path[path.Count - 1],
             Direction = (end - start).normalized, Velocity = velocity, TouchAt = touchAt, RollSpeed = rollSpeed, Brake = brake,
             WillTouchdown = willTouchdown,
@@ -153,10 +159,26 @@ internal static class ApproachConflictProtection
         float end = Mathf.Min(a.ClearAt, b.ClearAt);
         int ai = 0, bi = 0; float ad = 0f, bd = 0f;
         float margin = SafetyDirector.SafetyDistance * SafetyDirector.SafetyDistance;
+        // Before the first touchdown both trajectories advance by distance.
+        // Even head-on they can close by at most (va + vb) * dt. Keep the
+        // original 0.2 s float grid, allow for interpolation rounding and
+        // always check rollout samples (including the transition) individually.
+        float airborne = Mathf.Min(a.TouchAt, b.TouchAt);
+        float closing = a.Velocity + b.Velocity;
+        // An airborne approach whose entire altitude range is above Ground
+        // cannot collide with a rolling aircraft until its own touchdown.
+        bool aboveA = a.Altitude.altitude_ > AltitudeLevel.Ground && a.Altitude.targetAltitude_ > AltitudeLevel.Ground;
+        bool aboveB = b.Altitude.altitude_ > AltitudeLevel.Ground && b.Altitude.targetAltitude_ > AltitudeLevel.Ground;
+        float earliest = 0f;
         for (float time = 0f; time < end; time += 0.2f)
         {
+            if (time < earliest) continue;
+            if (time >= airborne && ((time < a.TouchAt && aboveA) || (time < b.TouchAt && aboveB))) continue;
             var x = a.Position(time, ref ai, ref ad); var y = b.Position(time, ref bi, ref bd);
-            if (a.Height(time) == b.Height(time) && (x - y).sqrMagnitude < margin) return true;
+            float gap2 = (x - y).sqrMagnitude;
+            if (gap2 < margin && a.Height(time) == b.Height(time)) return true;
+            if (time < airborne && closing > 0f)
+                earliest = Mathf.Min(airborne, time + (Mathf.Sqrt(gap2) - SafetyDirector.SafetyDistance - .01f) / closing);
         }
         return false;
     }

@@ -270,7 +270,7 @@ internal static class SafetyDirector
     // The stock generator returns a fresh list each time. Cache distances,
     // never height decisions, and extend a short measurement for a full query.
     // Sample retains its original interpolation order and exact last point.
-    private sealed class PathMetrics
+    internal sealed class PathMetrics
     {
         private List<Vector3> path;
         private Vector2 origin;
@@ -288,7 +288,27 @@ internal static class SafetyDirector
 
         internal void Bind(List<Vector3> points, Vector2 start)
         {
-            if (ReferenceEquals(points, path) && start.x == origin.x && start.y == origin.y) return;
+            if (ReferenceEquals(points, path))
+            {
+                if (start.x == origin.x && start.y == origin.y) return;
+                // During one scan only the first leg of a fully measured path
+                // moves. Re-sum in the original float order (a delta could
+                // drift at the touchdown threshold). A box including the old
+                // origin remains conservative for the TCAS rejection test.
+                if (measured > 0 && measured == points.Count)
+                {
+                    origin = start;
+                    if (start.x < minX) minX = start.x;
+                    if (start.x > maxX) maxX = start.x;
+                    if (start.y < minY) minY = start.y;
+                    if (start.y > maxY) maxY = start.y;
+                    segments[0] = Vector2.Distance(start, points[0]);
+                    float sum = 0f;
+                    for (int i = 0; i < measured; i++) sum += segments[i];
+                    distance = sum;
+                    return;
+                }
+            }
             path = points;
             origin = start;
             minX = maxX = start.x;
@@ -318,15 +338,12 @@ internal static class SafetyDirector
         internal float Segment(int index) => segments[index];
     }
 
-    private static PathMetrics Measure(Aircraft aircraft, List<Vector3> path, Vector2 origin)
+    internal static PathMetrics Measure(Aircraft aircraft, List<Vector3> path, Vector2 origin)
     {
         if (!metrics.TryGetValue(aircraft, out var data)) metrics[aircraft] = data = new PathMetrics();
         data.Bind(path, origin);
         return data;
     }
-
-    internal static float PathLength(Aircraft aircraft, List<Vector3> path, Vector2 origin) =>
-        Measure(aircraft, path, origin).LengthTo(float.PositiveInfinity);
 
     private static float Length(List<Vector3> p, Vector3 origin)
     { float d=0; foreach(var v in p) { d+=Vector2.Distance(origin,v);origin=v; } return d; }

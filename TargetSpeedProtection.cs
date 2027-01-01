@@ -9,7 +9,10 @@ internal static class TargetSpeedProtection
 	{
 		// OnPointUp 内部可能调用 TrySetupLanding，将轻型机由 Normal 减至 Slow。
 		// 此时进近已经接管速度，不能被外层指令收尾恢复成原来的 Normal。
-		if (FlightSession.Enabled && aircraft != null && aircraft.state != Aircraft.State.Landing && aircraft.targetSpeed > 0f)
+		// A stopped target is not a cruise setting. Once a heading command
+		// resumes motion, restoring that transient zero would stop it again.
+		if (speed > 0f && FlightSession.Enabled && aircraft != null &&
+			aircraft.state != Aircraft.State.Landing && aircraft.targetSpeed == Speed.ToGameSpeed(SpeedLevel.Normal))
 			aircraft.targetSpeed = speed;
 	}
 }

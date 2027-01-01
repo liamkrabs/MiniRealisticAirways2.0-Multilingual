@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
 
@@ -9,12 +11,38 @@ internal class PatchOnTriggerStay2D
 {
 	private static readonly int AircraftSafetyLayer = LayerMask.NameToLayer("AircraftSafety");
 
+	// Only these exact, verified sensors are already ignored below. Leave
+	// enter/exit, real safety colliders and other plugins' callbacks alone.
+	private sealed class Identity : IEqualityComparer<Collider2D>
+	{
+		public bool Equals(Collider2D x, Collider2D y) => ReferenceEquals(x, y);
+		public int GetHashCode(Collider2D c) => RuntimeHelpers.GetHashCode(c);
+	}
+
+	private static readonly HashSet<Collider2D> sensors = new(new Identity());
+
+	internal static Collider2D Register(Aircraft aircraft)
+	{
+		var panel = aircraft.TCASPanel;
+		if (panel == null || panel.name != "TCAS" || !panel.CompareTag("CollideCheck") ||
+			!panel.TryGetComponent<AircraftRef>(out var reference) || reference.aircraft != aircraft ||
+			!panel.TryGetComponent<Collider2D>(out var sensor)) return null;
+		sensors.Add(sensor);
+		return sensor;
+	}
+
+	internal static void Unregister(Collider2D sensor)
+	{
+		if (!ReferenceEquals(sensor, null)) sensors.Remove(sensor);
+	}
+
 	// Camera.main 每次调用都做场景查找；GPWS 判定在每物理帧触发，跨帧缓存。
 	private static Camera cachedMainCamera_;
 
 	internal static void ResetCameraCache()
 	{
 		cachedMainCamera_ = null;
+		sensors.Clear();
 	}
 
 	// HarmonyX can run later prefixes after another owner has already
@@ -24,6 +52,7 @@ internal class PatchOnTriggerStay2D
 	{
 		if (!__runOriginal) return false;
 		if (!FlightSession.Enabled) return true;
+		if (!ReferenceEquals(other, null) && sensors.Contains(other)) return false;
 		if (other == null || __instance == null || ___mainMenuMode || !other.CompareTag("CollideCheck"))
 		{
 			return false;
